@@ -4,6 +4,7 @@ class BetterAnonymity < Formula
   
   url "https://github.com/better-wealth/better-anonymity/archive/refs/tags/v1.1.0.tar.gz"
   sha256 "6152baad0a968267abaf03ff7bf97e64a791cc2e21990da9af2e6301029a5420"
+  version "1.1.0"
   license "MIT"
 
   depends_on "curl"
