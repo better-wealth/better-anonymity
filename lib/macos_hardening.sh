@@ -171,13 +171,13 @@ hardening_disable_app_telemetry() {
                 
                 # DOTNET
                 if ! grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
-                    echo "export DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$profile" >/dev/null
+                    echo "export DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$profile"
                     info "Added DOTNET_CLI_TELEMETRY_OPTOUT to $profile"
                 fi
                 
                 # POWERSHELL
                 if ! grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
-                     echo "export POWERSHELL_TELEMETRY_OPTOUT=1" >> "$profile" >/dev/null
+                     echo "export POWERSHELL_TELEMETRY_OPTOUT=1" >> "$profile"
                      info "Added POWERSHELL_TELEMETRY_OPTOUT to $profile"
                 fi
             fi
@@ -727,9 +727,9 @@ hardening_secure_homebrew() {
                 
                 # Source the centralized file if not already present
                 if ! grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null; then
-                    echo "" >> "$profile" >/dev/null
-                    echo "# Better Anonymity Hardening" >> "$profile" >/dev/null
-                    echo "[ -f \"$brew_env_file\" ] && source \"$brew_env_file\"" >> "$profile" >/dev/null
+                    echo "" >> "$profile"
+                    echo "# Better Anonymity Hardening" >> "$profile"
+                    echo "[ -f \"$brew_env_file\" ] && source \"$brew_env_file\"" >> "$profile"
                     info "Added source command for secure env to $profile"
                 else
                     info "Profile $profile already sources secure env."
