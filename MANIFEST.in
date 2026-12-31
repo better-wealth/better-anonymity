@@ -1,0 +1,5 @@
+recursive-include bin *
+recursive-include lib *
+recursive-include config *
+include VERSION
+include README.md
