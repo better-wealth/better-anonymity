@@ -1,8 +1,8 @@
 class BetterAnonymity < Formula
   desc "macOS CLI for advanced privacy, security hardening, and anonymity"
-  homepage "https://github.com/johnpatrickroach/better-anonymity"
+  homepage "https://github.com/better-wealth/better-anonymity"
   
-  url "https://github.com/johnpatrickroach/better-anonymity/archive/refs/tags/v1.0.4.tar.gz"
+  url "https://github.com/better-wealth/better-anonymity/archive/refs/tags/v1.0.5.tar.gz"
   sha256 "0019dfc4b32d63c1392aa264aed2253c1e0c2fb09216f8e2cc269bbfb8bb49b5"
   license "MIT"
 
