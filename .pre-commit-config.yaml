@@ -1,0 +1,12 @@
+# pre-commit.ci is installed on the better-wealth org; without this file
+# every push reports "error during ci config". Hooks are deliberately
+# non-formatting checks so CI never rewrites code unexpectedly.
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v5.0.0
+    hooks:
+      - id: check-merge-conflict
+      - id: check-yaml
+      - id: check-json
+      - id: check-toml
+      - id: detect-private-key
