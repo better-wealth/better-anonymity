@@ -7,3 +7,6 @@ __pycache__/
 
 # Test logs
 test_verify_*.txt
+
+# Reference PDFs ship as a release asset, not in-tree (see docs/REFERENCE.md)
+docs/reference/*.pdf

@@ -11,8 +11,19 @@ on:
 
 jobs:
   test:
-    name: Run Tests
-    runs-on: macos-latest
+    name: Run Tests (${{ matrix.label }})
+    # Intel vs Apple Silicon: macos-latest is Apple Silicon (arm64);
+    # macos-15-intel is the Intel (x86_64) runner. Both must pass --
+    # Homebrew prefixes, tool paths, and binary availability differ.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: Apple Silicon
+          - os: macos-15-intel
+            label: Intel
+    runs-on: ${{ matrix.os }}
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
@@ -30,46 +41,41 @@ jobs:
     - name: Run Regression Tests
       run: tests/run_tests.sh
 
-    - name: Verify CLI Installation (Homebrew mode)
+    - name: Verify committed Formula (do not overwrite it)
       run: |
-        # Workaround: GitHub Actions git environment is tricky for Homebrew (shallow clones, auth).
-        # We will create a local tarball and install from that to simulate a "stable" release.
-        
-        # 1. Create tarball (exclude the tarball itself to avoid warnings)
+        # The committed Formula is what users install; CI must verify
+        # it, not replace it with a fabricated one that hides breakage
+        # in its install/test logic (the old CI overwrote the file).
+        ruby -c Formula/better-anonymity.rb
+        grep -q 'homepage "https://github.com/better-wealth/better-anonymity"' Formula/better-anonymity.rb
+        grep -q 'license "MIT"' Formula/better-anonymity.rb
+        grep -Eq 'url "https://github.com/better-wealth/better-anonymity/archive/refs/tags/v[0-9]+\.[0-9]+\.[0-9]+\.tar\.gz"' Formula/better-anonymity.rb
+        grep -Eq 'sha256 "[0-9a-f]{64}"' Formula/better-anonymity.rb
+        grep -q 'def install' Formula/better-anonymity.rb
+        grep -q 'test do' Formula/better-anonymity.rb
+        # No stale pre-org pointers anywhere in the formula.
+        ! grep -Eq 'phaedrus|johnpatrickroach' Formula/better-anonymity.rb
+
+    - name: Verify CLI Installation (Homebrew mode, committed install logic)
+      run: |
+        # Install from a local tarball of this checkout, but using the
+        # committed formula's install/test logic verbatim: only the
+        # url/sha256 lines of the *tap copy* are rewritten to point at
+        # the local tarball. The repo's Formula file is untouched, so
+        # a broken install block fails here instead of being masked.
         tar -czf better-anonymity.tar.gz --exclude .git --exclude better-anonymity.tar.gz .
         SHA256=$(shasum -a 256 better-anonymity.tar.gz | awk '{print $1}')
-        
-        # 2. Overwrite Formula to point to the local tarball
-        cat <<EOF > Formula/better-anonymity.rb
-        class BetterAnonymity < Formula
-          desc "MacOS Security, Privacy & Anonymity Tools"
-          homepage "https://github.com/phaedrus/better-anonymity"
-          url "file://$(pwd)/better-anonymity.tar.gz"
-          version "1.0.0"
-          sha256 "$SHA256"
-          license "MIT"
-        
-          def install
-            libexec.install "bin", "lib", "README.md", "LICENSE"
-            bin.install_symlink libexec/"bin/better-anonymity"
-            bin.install_symlink libexec/"bin/better-anonymity" => "better-anon"
-            bin.install_symlink libexec/"bin/better-anonymity" => "b-a"
-          end
-        
-          test do
-            assert_match "Usage", shell_output("#{bin}/better-anonymity help")
-          end
-        end
-        EOF
-        
-        # 3. Create Tap and Install (Manually create dir to avoid 'brew tap-new' dev warning)
+
         TAP_DIR="$(brew --repo)/Library/Taps/local/homebrew-test"
         mkdir -p "$TAP_DIR/Formula"
-        cp Formula/better-anonymity.rb "$TAP_DIR/Formula/"
+        sed -E \
+          -e "s|^  url \".*\"|  url \"file://$(pwd)/better-anonymity.tar.gz\"|" \
+          -e "s|^  sha256 \".*\"|  sha256 \"$SHA256\"|" \
+          Formula/better-anonymity.rb > "$TAP_DIR/Formula/better-anonymity.rb"
         brew install local/test/better-anonymity
-        
 
         better-anonymity help
+        better-anon help
         b-a help
 
     - name: Verify CLI Installation (Pip mode)
@@ -77,5 +83,14 @@ jobs:
         python3 -m venv venv
         source venv/bin/activate
         pip3 install .
+        # The wheel must ship VERSION inside the package.
+        python3 - <<'PY'
+        import pathlib, better_anonymity
+        pkg = pathlib.Path(better_anonymity.__file__).parent
+        version_file = pkg / "VERSION"
+        assert version_file.is_file(), "VERSION missing from installed wheel"
+        assert version_file.read_text().strip() == better_anonymity.__version__, (
+            version_file.read_text(), better_anonymity.__version__)
+        PY
         python3 -m better_anonymity help
         b-a help

@@ -15,6 +15,9 @@ class CustomBuildPy(build_py):
             dest = os.path.join(pkg_dir, d)
             if os.path.exists(d):
                 shutil.copytree(d, dest, dirs_exist_ok=True)
+        # VERSION must ship inside the wheel (MANIFEST.in only covers sdist)
+        if os.path.exists('VERSION'):
+            shutil.copyfile('VERSION', os.path.join(pkg_dir, 'VERSION'))
 
 if __name__ == "__main__":
     setup(cmdclass={'build_py': CustomBuildPy})

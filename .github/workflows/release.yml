@@ -1,0 +1,85 @@
+name: Release
+
+# Tag-driven release: push vX.Y.Z -> version consistency check ->
+# build -> GitHub release -> PyPI publish. See docs/RELEASING.md.
+# The Homebrew tap formula update is intentionally NOT automated
+# here: it needs write access to the tap repository and no
+# cross-repository token is configured. The final step prints the
+# manual instructions instead of faking success.
+
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: '3.x'
+
+    - name: Verify version consistency (tag == VERSION == setup.cfg == __init__)
+      run: |
+        TAG="${GITHUB_REF_NAME#v}"
+        VERSION_FILE="$(tr -d '[:space:]' < VERSION)"
+        SETUP_CFG="$(sed -n 's/^version = //p' setup.cfg | tr -d '[:space:]')"
+        INIT="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/better_anonymity/__init__.py)"
+        echo "tag=$TAG VERSION=$VERSION_FILE setup.cfg=$SETUP_CFG __init__=$INIT"
+        for v in "$VERSION_FILE" "$SETUP_CFG" "$INIT"; do
+          if [ "$v" != "$TAG" ]; then
+            echo "::error::Version mismatch: tag $TAG vs $v"
+            exit 1
+          fi
+        done
+
+    - name: Build distributions
+      run: |
+        python -m pip install --upgrade pip build twine
+        python -m build
+        twine check dist/*
+
+    - name: Verify wheel contains VERSION
+      run: |
+        python3 - <<'PY'
+        import glob, zipfile
+        wheels = glob.glob("dist/*.whl")
+        assert len(wheels) == 1, wheels
+        names = zipfile.ZipFile(wheels[0]).namelist()
+        assert "better_anonymity/VERSION" in names, names
+        print("wheel OK:", wheels[0])
+        PY
+
+    - name: Create GitHub release
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        # The CIS/DISA reference-PDF bundle (docs/REFERENCE.md) is
+        # attached manually by the integrator; it is not in-tree.
+        gh release create "$GITHUB_REF_NAME" dist/* \
+          --title "$GITHUB_REF_NAME" \
+          --generate-notes
+
+    - name: Publish to PyPI
+      env:
+        TWINE_USERNAME: __token__
+        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+      run: |
+        if [ -z "$TWINE_PASSWORD" ]; then
+          echo "::error::PYPI_API_TOKEN secret is not configured; publish manually per docs/PUBLISHING.md"
+          exit 1
+        fi
+        twine upload dist/*
+
+    - name: Homebrew tap formula update (manual step)
+      run: |
+        echo "Tap update is manual (no cross-repo token configured)."
+        echo "Follow docs/RELEASING.md: hash the $GITHUB_REF_NAME tarball,"
+        echo "update url/sha256 in Formula/better-anonymity.rb, copy it"
+        echo "to the better-wealth tap repo, and verify the install."

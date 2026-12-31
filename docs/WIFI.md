@@ -4,6 +4,14 @@ Securing your Wi-Fi connection is a fundamental step in protecting your local ne
 
 ## Hidden Networks
 
+> **macOS currency note:** Apple's private `airport` CLI
+> (`/System/Library/PrivateFrameworks/Apple80211.framework/.../airport`)
+> was removed in macOS 14.4. Code paths that shell out to it must
+> fall back to `networksetup` (whose `-getairportpower` /
+> `-setairportpower` / `-getairportnetwork` flags are a separate,
+> still-present interface) or other supported APIs on current macOS.
+
+
 **Myth**: "Hiding" your SSID (network name) makes you more secure.
 **Reality**: Hiding your SSID actually hurts your privacy.
 

@@ -7,6 +7,7 @@ _better-anonymity() {
         'harden:Run macOS hardening checks'
         'dns:Configure DNS provider (quad9/mullvad/cloudflare)'
         'diagnose:Run system diagnosis and scoring'
+        'audit:Read-only audit of current settings (no changes)'
         'install:Install tools (tor, privoxy, gpg, etc)'
         'generate-password:Generate secure password'
         'help:Show usage information'

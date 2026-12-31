@@ -2,6 +2,12 @@
 
 ## Overview
 
+> **Currency note:** the CIS/DISA reference benchmarks behind this
+> guide are macOS 12 (Monterey)-era; see [REFERENCE.md](REFERENCE.md).
+> Verify each setting against the benchmark for your macOS version
+> before applying it on current macOS.
+
+
 The `scripts/macos_hardening.sh` script applies various system-level configurations to enhance the security and privacy of macOS. It is designed to be modular, but by default, it applies a broad set of "best practice" hardening rules.
 
 ## Attribution & Inspiration

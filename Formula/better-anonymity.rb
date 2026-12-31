@@ -12,6 +12,8 @@ class BetterAnonymity < Formula
   def install
     # Install the bin directory into the Homebrew Cellar
     bin.install "bin/better-anonymity"
+    bin.install_symlink "better-anonymity" => "better-anon"
+    bin.install_symlink "better-anonymity" => "b-a"
     
     # Install the lib directory alongside it in the Cellar
     # Because bin/better-anonymity resolves its location via symlinks,
@@ -22,6 +24,7 @@ class BetterAnonymity < Formula
     prefix.install "config" if buildpath.join("config").exist?
     prefix.install "tests" if buildpath.join("tests").exist?
     prefix.install "VERSION" if buildpath.join("VERSION").exist?
+    zsh_completion.install "completions/_better-anonymity" if buildpath.join("completions/_better-anonymity").exist?
   end
 
   def caveats

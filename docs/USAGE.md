@@ -38,6 +38,14 @@ Apply macOS security settings (Firewall, Analytics, etc).
 b-a harden
 ```
 - **Note**: This may require sudo credentials.
+- Since 1.1.0 the disruptive modules `disable_ipv6`,
+  `anonymize_hostname`, `remove_guest`, and `secure_sudoers` are
+  **off by default** (safer defaults). Opt in per-setting in
+  `config/settings.json` or via a profile:
+  `b-a harden --profile aggressive` (or `lockdown` for the most
+  restrictive baseline; `balanced` is the default).
+- Preview first with `b-a harden --dry-run` (changes nothing), and
+  inspect the current state read-only with `b-a audit`.
 
 ### System Cleanup
 Perform aggressive cleanup of metadata, logs, and browser history.

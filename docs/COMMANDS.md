@@ -14,6 +14,9 @@ This document provides a comprehensive list of all commands and subcommands avai
 | `better-anonymity update` | Updates the `better-anonymity` codebase from git. |
 | `better-anonymity check-update` | Checks for updates without installing. |
 | `better-anonymity diagnose` | Runs a system privacy and security diagnosis score. |
+| `better-anonymity audit` | Read-only audit of current settings against the baseline; changes nothing. |
+| `better-anonymity harden --dry-run` | Prints the changes `harden` would make; applies nothing. |
+| `better-anonymity harden --profile <balanced\|aggressive\|lockdown>` | Applies a preset baseline. `balanced` (default) uses the safer 1.1.0 defaults; `aggressive` opts into `disable_ipv6`, `anonymize_hostname`, `remove_guest`, and `secure_sudoers`; `lockdown` is the most restrictive baseline. |
 | `better-anonymity test` | Runs the internal unit test suite. |
 | `better-anonymity cleanup` | Clears system metadata, logs, and caches. |
 | `better-anonymity uninstall` | Removes global CLI aliases. |

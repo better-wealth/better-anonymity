@@ -3,3 +3,8 @@ recursive-include lib *
 recursive-include config *
 include VERSION
 include README.md
+include LICENSE
+include Formula/better-anonymity.rb
+recursive-include completions *
+recursive-include docs *.md
+prune docs/reference

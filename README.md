@@ -20,6 +20,12 @@ When you run `better-anonymity install` (or "Install CLI Aliases"), the followin
 | `stay-connected` | `b-a captive monitor` | Monitoring tool for flaky Wi-Fi / Captive Portals |
 | `i2pify` | `export http_proxy=...` | Enables I2P HTTP proxy for current shell session |
 
+Supported on Intel and Apple Silicon Macs; CI runs on both
+architectures (see `.github/workflows/ci.yml`). The CIS/DISA
+reference benchmarks behind the hardening guidance are macOS 12-era
+— see [docs/REFERENCE.md](docs/REFERENCE.md) before applying them
+verbatim on current macOS.
+
 ## Disclaimer
 
 **USE AT YOUR OWN RISK.**
@@ -66,7 +72,7 @@ pip install better-anonymity
 If you prefer to run the raw Bash scripts or want to contribute to the codebase, clone the repository directly:
 
 ```bash
-git clone https://github.com/johnpatrickroach/better-anonymity.git
+git clone https://github.com/better-wealth/better-anonymity.git
 cd better-anonymity
 ```
 
@@ -78,22 +84,86 @@ Then, manually install the global aliases (`b-a`):
 
 ## Configuration
 
-By default, running `better-anonymity harden` will comprehensively execute every macOS privacy and security countermeasure built into the toolkit. 
+`config/settings.json` controls which hardening modules run. If a
+module is `false`, the hardening script bypasses that component
+without prompting.
 
-However, you can surgically customize exactly which actions execute by modifying the `config/settings.json` file natively included in the repository.
+### Safer defaults (behavior change in 1.1.0)
+
+As of **1.1.0**, four disruptive modules are **off by default** —
+they break common setups (IPv6-only networks, hostname-based
+services, guest access, sudo configuration) and must now be opted
+into explicitly, either by setting them to `true` in
+`config/settings.json` or by choosing a more aggressive profile
+(see Profiles below):
+
+| Setting | Default before 1.1.0 | Default from 1.1.0 |
+| :--- | :--- | :--- |
+| `disable_ipv6` | `true` | `false` |
+| `anonymize_hostname` | `true` | `false` |
+| `remove_guest` | `true` | `false` |
+| `secure_sudoers` | `true` | `false` |
+
+The shipped default configuration is:
 
 ```json
 {
     "hardening": {
+        "update_system": true,
         "enable_firewall": true,
-        "disable_analytics": false,
-        "anonymize_hostname": true,
-        "ensure_lockdown": false
+        "disable_analytics": true,
+        "configure_privacy": true,
+        "secure_screen": true,
+        "harden_finder": true,
+        "anonymize_hostname": false,
+        "ensure_filevault": true,
+        "ensure_lockdown": false,
+        "secure_homebrew": true,
+        "disable_bonjour": true,
+        "secure_sudoers": false,
+        "set_umask": true,
+        "disable_captive_portal": true,
+        "manage_updates": true,
+        "enable_library_validation": true,
+        "enable_quarantine": true,
+        "remove_guest": false,
+        "secure_terminals": true,
+        "secure_sleep": true,
+        "disable_ipv6": false
     }
 }
 ```
 
-If you set any specific module to `false`, the hardening script will structurally bypass that component during execution without prompt. This is ideal for building tailored execution baselines that don't intrude on explicit network features you rely on.
+### Profiles
+
+Profiles select a preset baseline instead of hand-editing every
+toggle:
+
+* **`balanced`** (default) — the safer defaults above; least
+  breakage for everyday use.
+* **`aggressive`** — additionally opts into the disruptive modules
+  (`disable_ipv6`, `anonymize_hostname`, `remove_guest`,
+  `secure_sudoers`).
+* **`lockdown`** — the most restrictive baseline, for machines
+  where breakage of convenience features is acceptable.
+
+```bash
+b-a harden --profile balanced
+b-a harden --profile aggressive
+b-a harden --profile lockdown
+```
+
+### Dry run and audit
+
+Preview before you apply, and inspect without changing anything:
+
+```bash
+b-a harden --dry-run   # Print the changes harden would make; change nothing
+b-a audit              # Read-only audit of current settings against the baseline
+```
+
+`--dry-run` makes no changes to the system. `audit` only reports;
+it never applies fixes.
 
 ## Quick Start (Recommended)
 
@@ -139,7 +209,10 @@ You can use the interactive menu or individual commands. CLI aliases `better-ano
 * **Hardening**:
 
   ```bash
-  b-a harden    # Apply macOS hardening
+  b-a harden    # Apply macOS hardening (balanced profile by default)
+  b-a harden --dry-run            # Preview hardening changes, apply nothing
+  b-a harden --profile aggressive # Opt into disruptive modules
+  b-a audit     # Read-only audit against the baseline
   b-a ssh       # SSH Hardening menu
   ```
 
@@ -182,15 +255,31 @@ better-anonymity uninstall
 
 ### Documentation
 
-For detailed information on each module, please refer to the specific documentation:
+Full index: [docs/README.md](docs/README.md)
 
-* **[OS Hardening](docs/OS_HARDENING.md)**: Firewall, Analytics, Spotlight, Screen Saver.
-* **[Network Privacy](docs/NETWORK.md)**: DNS configuration and Wi-Fi hygiene.
-* **[Privoxy](docs/PRIVOXY.md)**: Local proxy for adblocking and privacy.
-* **[Tor](docs/TOR.md)**: Anonymity network configuration.
-* **[Firefox Hardening](docs/BROWSER.md)**: `user.js` configuration.
-* **[GPG](docs/GPG.md)**: Strong cryptography settings.
-* **[Password Generator](docs/PASSWORD.md)**: Strong passphrase generation.
+* **[Secure Backup](docs/BACKUP.md)**
+* **[Browser Hardening (Firefox)](docs/BROWSER.md)**
+* **[Command Reference](docs/COMMANDS.md)**
+* **[Firefox Hardening (Arkenfox)](docs/FIREFOX.md)**
+* **[GPG](docs/GPG.md)**
+* **[I2P](docs/I2P.md)**
+* **[Secure Messengers](docs/MESSENGERS.md)**
+* **[Metadata & Artifact Cleanup](docs/METADATA.md)**
+* **[Miscellaneous Hardening](docs/MISC.md)**
+* **[Network Privacy](docs/NETWORK.md)**
+* **[OnionShare](docs/ONIONSHARE.md)**
+* **[OS Hardening](docs/OS_HARDENING.md)**
+* **[Passwords, Passkeys & Generator](docs/PASSWORDS.md)**
+* **[Privoxy](docs/PRIVOXY.md)**
+* **[Publishing to PyPI](docs/PUBLISHING.md)**
+* **[Reference Material (CIS/DISA PDFs)](docs/REFERENCE.md)**
+* **[Releasing](docs/RELEASING.md)**
+* **[SSH Security](docs/SSH.md)**
+* **[Tor Browser](docs/TOR.md)**
+* **[Tor Service & System Proxy](docs/TOR_SERVICE.md)**
+* **[Usage Guide](docs/USAGE.md)**
+* **[Wi-Fi Security & Privacy](docs/WIFI.md)**
+* **[Workflows](docs/WORKFLOWS.md)**
 
 ### Shell Completions
 
