@@ -170,14 +170,14 @@ hardening_disable_app_telemetry() {
                 if [ ! -f "$profile" ]; then touch "$profile"; fi
                 
                 # DOTNET
-                if ! grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! sudo grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
-                    echo "export DOTNET_CLI_TELEMETRY_OPTOUT=1" | sudo tee -a "$profile" >/dev/null
+                if ! grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! grep -q "^\s*export DOTNET_CLI_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
+                    echo "export DOTNET_CLI_TELEMETRY_OPTOUT=1" >> "$profile" >/dev/null
                     info "Added DOTNET_CLI_TELEMETRY_OPTOUT to $profile"
                 fi
                 
                 # POWERSHELL
-                if ! grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! sudo grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
-                     echo "export POWERSHELL_TELEMETRY_OPTOUT=1" | sudo tee -a "$profile" >/dev/null
+                if ! grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null && ! grep -q "^\s*export POWERSHELL_TELEMETRY_OPTOUT=" "$profile" 2>/dev/null; then
+                     echo "export POWERSHELL_TELEMETRY_OPTOUT=1" >> "$profile" >/dev/null
                      info "Added POWERSHELL_TELEMETRY_OPTOUT to $profile"
                 fi
             fi
@@ -726,10 +726,10 @@ hardening_secure_homebrew() {
                 if [ ! -f "$profile" ]; then touch "$profile"; fi
                 
                 # Source the centralized file if not already present
-                if ! grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null && ! sudo grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! sudo grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null; then
-                    echo "" | sudo tee -a "$profile" >/dev/null
-                    echo "# Better Anonymity Hardening" | sudo tee -a "$profile" >/dev/null
-                    echo "[ -f \"$brew_env_file\" ] && source \"$brew_env_file\"" | sudo tee -a "$profile" >/dev/null
+                if ! grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "source.*$brew_env_file" "$profile" 2>/dev/null && ! grep -q "\. .*$brew_env_file" "$profile" 2>/dev/null; then
+                    echo "" >> "$profile" >/dev/null
+                    echo "# Better Anonymity Hardening" >> "$profile" >/dev/null
+                    echo "[ -f \"$brew_env_file\" ] && source \"$brew_env_file\"" >> "$profile" >/dev/null
                     info "Added source command for secure env to $profile"
                 else
                     info "Profile $profile already sources secure env."
