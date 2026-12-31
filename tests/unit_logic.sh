@@ -1028,6 +1028,7 @@ curl() {
 OLD_HOME="$HOME"
 export HOME="$TEST_HOME"
 
+ask_confirmation() { return 0; }
 OUTPUT=$(harden_firefox 2>&1)
 
 # Restore HOME
@@ -1514,8 +1515,8 @@ ifconfig() {
 
 # Mock openssl
 openssl() {
-    # rand -hex 5 returns 10 chars
-    echo "aabbccddee"
+    # rand -hex 6 returns 12 chars
+    echo "aabbccddeeff"
 }
 
 source "$(dirname "$0")/../lib/wifi.sh"
@@ -1542,7 +1543,7 @@ OUTPUT=$(wifi_spoof_mac)
 rm -f "$MOCK_AIRPORT"
 assert_contains "$OUTPUT" "Generating a random secure MAC" "Should announce auto-generation"
 # Mock openssl returns 5 bytes, so we get 5 bytes back, but logic holds.
-assert_contains "$OUTPUT" "IFCONFIG_SET: aa:bb:cc:dd:ee" "Should apply generated MAC"
+assert_contains "$OUTPUT" "IFCONFIG_SET: aa:bb:cc:dd:ee:ff" "Should apply generated MAC"
 
 # Re-create for Audit (cleanup deleted it)
 cat <<EOF > "$MOCK_AIRPORT"
@@ -1606,8 +1607,11 @@ assert_contains "$OUTPUT" "DEFAULTS_CALL: write /Library/Preferences/com.apple.l
 execute_sudo() {
     echo "SUDO_EXEC: $*"
 }
+visudo() { echo "VISUDO: $*"; return 0; }
 OUTPUT=$(hardening_secure_sudoers 2>&1)
-assert_contains "$OUTPUT" "SUDO_EXEC: Set Sudo Timeout sh -c echo 'Defaults timestamp_timeout=0' > /etc/sudoers.d/ba_timeout && chmod 0440 /etc/sudoers.d/ba_timeout" "Should configure sudo to 0"
+assert_contains "$OUTPUT" "VISUDO: -cf" "Should validate sudoers with visudo before installing"
+assert_contains "$OUTPUT" "install -m 0440 -o root -g wheel" "Should install sudoers root-owned 0440"
+assert_contains "$OUTPUT" "/etc/sudoers.d/ba_timeout" "Should configure sudo to 0"
 
 # Restore original execute_sudo
 execute_sudo() {
@@ -2436,7 +2440,7 @@ assert_contains "$OUTPUT" "Found runner:" "Should find runner"
 assert_contains "$OUTPUT" "I2P started via runplain.sh" "Should report success"
 
 # Verify PID file creation
-if [ -f "/tmp/better-anonymity-i2p.pid" ]; then
+if [ -f "$I2P_PID_FILE" ]; then
     pass "PID file created"
 else
     fail "PID file NOT created"
@@ -2450,7 +2454,9 @@ kill() {
     return 0
 }
 # Ensure PID file exists (from previous test)
-echo "12345" > "/tmp/better-anonymity-i2p.pid"
+mkdir -p "$(dirname "$I2P_PID_FILE")"
+echo "12345" > "$I2P_PID_FILE"
+ps() { echo "java net.i2p.router.Router -Di2p.dir.base=/tmp"; }
 
 OUTPUT=$(i2p_stop)
 assert_contains "$OUTPUT" "Stopping fallback process via PID file" "Should use PID file"
@@ -2464,14 +2470,14 @@ else
 fi
 
 # Check for removal (RM is mocked in previous tests, so we check for the call OR the file removal if real rm was restored)
-if [[ "$OUTPUT" == *"RM_CALL:"* ]] || [ ! -f "/tmp/better-anonymity-i2p.pid" ]; then
+if [[ "$OUTPUT" == *"RM_CALL:"* ]] || [ ! -f "$I2P_PID_FILE" ]; then
     pass "PID file removed (or rm called)"
 else
     fail "PID file NOT removed"
 fi
 
 # Manual Cleanup because rm was mocked
-/bin/rm -f "/tmp/better-anonymity-i2p.pid"
+/bin/rm -f "$I2P_PID_FILE"
 
 # Test 31b: I2P Install Tracking
 # ------------------------------
@@ -2502,7 +2508,9 @@ command() {
 }
 
 # Create PID file
-echo "99999" > "/tmp/better-anonymity-i2p.pid"
+mkdir -p "$(dirname "$I2P_PID_FILE")"
+echo "99999" > "$I2P_PID_FILE"
+ps() { echo "java net.i2p.router.Router -Di2p.dir.base=/tmp"; }
 # Mock kill to succeed for PID 99999
 kill() {
     if [ "$2" == "99999" ]; then return 0; fi
@@ -2516,14 +2524,14 @@ assert_contains "$OUTPUT" "NOTE: I2P is running via fallback" "Should detect run
 assert_contains "$OUTPUT" "WARNING: 'i2prouter' command not found" "Should warn about missing command"
 
 # Cleanup
-/bin/rm -f "/tmp/better-anonymity-i2p.pid"
+/bin/rm -f "$I2P_PID_FILE"
 unset -f command kill
 
 
 # Test 31e: I2P Stop via Heuristic (Strict Pattern)
 # -------------------------------------------------
 # Ensure no PID file
-/bin/rm -f "/tmp/better-anonymity-i2p.pid"
+/bin/rm -f "$I2P_PID_FILE"
 
 # Mock pgrep to verify pattern
 pgrep() {
@@ -2592,7 +2600,7 @@ OUTPUT=$(cleanup_quarantine 2>&1)
 assert_contains "$OUTPUT" "Attempting to clean Quarantine Database via sqlite3" "Should detect sqlite3"
 assert_contains "$OUTPUT" "SQL: $DB_FILE DELETE FROM LSQuarantineEvent; VACUUM;" "Should run correct SQL"
 assert_contains "$OUTPUT" "Quarantine History cleared (via SQL)" "Should report SQL success"
-assert_contains "$OUTPUT" "FIND_CALL: $HOME/Downloads" "Should verify Downloads cleanup"
+if [[ "$OUTPUT" == *"FIND_CALL: $HOME/Downloads"* ]]; then fail "Must NOT strip quarantine across Downloads"; else pass "Downloads quarantine attrs left intact"; fi
 
 # Test 19c: Quarantine Cleanup (Fallback)
 # ---------------------------------------
@@ -2743,6 +2751,7 @@ source "$(dirname "$0")/../lib/lifecycle.sh"
 
 # Mock file operations
 mkdir() { echo "MKDIR: $*"; }
+install() { echo "INSTALL: $*"; }
 mktemp() { echo "/tmp/mock_wrapper"; }
 mv() { echo "MV: $*"; }
 chmod() { echo "CHMOD: $*"; }
@@ -2781,8 +2790,7 @@ MOCK_ALREADY_INSTALLED="false"
 
 OUTPUT=$(lifecycle_install_cli)
 assert_contains "$OUTPUT" "Installing wrapper script" "Should attempt install"
-assert_contains "$OUTPUT" "MV: /tmp/mock_wrapper /usr/local/bin/better-anonymity" "Should move wrapper"
-assert_contains "$OUTPUT" "CHMOD: 755 /usr/local/bin/better-anonymity" "Should chmod wrapper"
+assert_contains "$OUTPUT" "INSTALL: -m 755 -o root -g wheel /tmp/mock_wrapper /usr/local/bin/better-anonymity" "Should install wrapper root-owned 755"
 assert_contains "$OUTPUT" "LN: -sf /usr/local/bin/better-anonymity /usr/local/bin/better-anon" "Should link alias"
 
 # Scenario 2: Already Installed
@@ -2808,7 +2816,7 @@ MOCK_ALREADY_INSTALLED="true"
 # -----------------------------------------------
 start_suite "Installer Idempotency"
 # Clear mocks from previous suites (Test 33 mocks mkdir/mv/etc)
-unset -f mkdir mv cp ln grep test mktemp
+unset -f mkdir mv cp ln grep test mktemp install
 
 source "$(dirname "$0")/../lib/installers.sh"
 
@@ -3281,6 +3289,7 @@ export -f get_firefox_profile
 mkdir -p "$TEST_HOME/Library/Application Support/Firefox/Profiles/test.default-release"
 touch "$TEST_HOME/Library/Application Support/Firefox/Profiles/test.default-release/prefs.js"
 
+ask_confirmation() { return 0; }
 OUTPUT=$(harden_firefox 2>&1)
 
 assert_contains "$OUTPUT" "Hardening Firefox (Arkenfox)..." "Should announce hardening"
@@ -3345,6 +3354,7 @@ echo "SCENARIO 1: Fresh Hardening"
 touch "$PROF_PATH/prefs.js"
 echo 'user_pref("privacy.resistFingerprinting", true);' > "$PROF_PATH/prefs.js"
 
+ask_confirmation() { return 0; }
 OUTPUT=$(harden_firefox 2>&1)
 assert_contains "$OUTPUT" "Downloading Arkenfox scripts" "Should download scripts"
 assert_contains "$OUTPUT" "Verifying Firefox Hardening..." "Should verify"
@@ -3354,6 +3364,7 @@ assert_contains "$OUTPUT" "user.js contains Arkenfox signatures" "Verify should 
 echo "SCENARIO 2: Already Hardened"
 echo "// arkenfox user.js" > "$PROF_PATH/user.js"
 
+ask_confirmation() { return 0; }
 OUTPUT=$(harden_firefox 2>&1)
 assert_contains "$OUTPUT" "Downloading Arkenfox scripts" "Should update scripts"
 # New logic updates every time, so we check for download
@@ -3652,6 +3663,7 @@ nohup() {
 # Mock ps
 # Fail for 99999 (dead), Succeed for anything else (running)
 ps() {
+    if [[ "$*" == *"command="* ]]; then echo "better-anonymity captive run"; return 0; fi
     local pid_arg="${@: -1}"
     if [ "$pid_arg" == "99999" ]; then return 1; fi
     return 0

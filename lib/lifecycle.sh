@@ -736,19 +736,23 @@ lifecycle_install_cli() {
         fi
         
         info "Installing symlinks to $BIN_PATH..."
+        # %q-quote the target path: interpolating it inside double quotes in
+        # the generated script was shell injection if the checkout path
+        # contained ", $, or backticks (Security #9).
+        local quoted_source_bin
+        printf -v quoted_source_bin '%q' "$SOURCE_BIN"
         local WRAPPER_CONTENT="#!/bin/bash
-exec \"$SOURCE_BIN\" \"\$@\""
+exec $quoted_source_bin \"$@\""
 
-        if [ -f "$BIN_PATH/better-anonymity" ] && grep -qF "$SOURCE_BIN" "$BIN_PATH/better-anonymity"; then
+        if [ -f "$BIN_PATH/better-anonymity" ] && grep -qF "$quoted_source_bin" "$BIN_PATH/better-anonymity"; then
             info "better-anonymity is already installed (wrapper points to $SOURCE_BIN)."
         else
             info "Installing wrapper script to $BIN_PATH/better-anonymity..."
             local tmp_wrapper
-            tmp_wrapper=$(mktemp /tmp/b-a-wrapper.XXXXXX)
-            echo "$WRAPPER_CONTENT" > "$tmp_wrapper"
-            chmod +x "$tmp_wrapper"
-            execute_sudo "Install Wrapper" mv "$tmp_wrapper" "$BIN_PATH/better-anonymity"
-            execute_sudo "Set Permissions" chmod 755 "$BIN_PATH/better-anonymity"
+            tmp_wrapper=$(mktemp "${TMPDIR:-/tmp}/b-a-wrapper.XXXXXX")
+            printf '%s\n' "$WRAPPER_CONTENT" > "$tmp_wrapper"
+            execute_sudo "Install Wrapper" install -m 755 -o root -g wheel "$tmp_wrapper" "$BIN_PATH/better-anonymity"
+            rm -f "$tmp_wrapper"
         fi
 
         # We always want the extra symlinks if manually installing
@@ -842,7 +846,7 @@ lifecycle_check_update() {
         fi
     else
         warn "Not a git repository. Cannot check for updates automatically."
-        info "Please check https://github.com/johnpatrickroach/better-anonymity for releases."
+        info "Please check https://github.com/better-wealth/better-anonymity for releases."
     fi
 }
 

@@ -12,21 +12,14 @@ cleanup_metadata() {
 
     info "Initializing background sudo session for cleanup..."
     start_sudo_keepalive || return 1
-    
-    # Hijack execute_sudo to collect privileged tasks
-    local orig_execute_sudo
-    orig_execute_sudo=$(declare -f execute_sudo)
-    local deferred_sudo_script
-    deferred_sudo_script=$(mktemp)
-    echo "#!/bin/bash" > "$deferred_sudo_script"
-    
-    execute_sudo() {
-        local desc="$1"
-        shift
-        info "Queueing privileged task: $desc"
-        printf "%q " "$@" >> "$deferred_sudo_script"
-        echo "" >> "$deferred_sudo_script"
-    }
+
+    # Security #9: privileged tasks run immediately under the sudo keepalive.
+    # The previous design appended them to a user-writable mktemp script over
+    # the whole interactive session and finally ran it as root
+    # (`sudo bash "$deferred_sudo_script"`), so anything able to write that
+    # file in the interim (same-user process, swapped symlink target after a
+    # predictable TMPDIR, etc.) got root code execution. No deferred script,
+    # no eval-restoration of execute_sudo.
 
 
     # 1. QuickLook Cache
@@ -38,7 +31,7 @@ cleanup_metadata() {
     user_cache_dir=$(getconf DARWIN_USER_CACHE_DIR)
     
     # Try aggressive remove, but suppress errors (SIP/Permissions)
-    execute_sudo "Remove QL Thumbnails" bash -c "rm -rf \"$user_cache_dir/com.apple.QuickLook.thumbnailcache\" 2>/dev/null || true"
+    execute_sudo "Remove QL Thumbnails" bash -c 'rm -rf -- "$1/com.apple.QuickLook.thumbnailcache" 2>/dev/null || true' _ "$user_cache_dir"
     # Official reset
     qlmanage -r cache
     
@@ -124,16 +117,7 @@ cleanup_metadata() {
         cleanup_browsers
     fi
     
-    # Execute all queued sudo tasks in ONE batch before Quarantine
-    if [ "$(wc -l < "$deferred_sudo_script" | tr -d ' ')" -gt 1 ]; then
-        info "Executing all queued privileged tasks (requires password once)..."
-        eval "$orig_execute_sudo"
-        execute_sudo "Batch Privileged Tasks" bash "$deferred_sudo_script"
-    else
-        eval "$orig_execute_sudo"
-    fi
-    rm -f "$deferred_sudo_script"
-    
+
     # 17. Quarantine (Aggressive)
     if ask_confirmation "Clear Quarantine History (Downloaded files logs)?"; then
         cleanup_quarantine
@@ -288,6 +272,11 @@ remove_file_metadata() {
         return 1
     fi
 
+    warn "Removing com.apple.quarantine disables Gatekeeper's first-open check for this file."
+    if ! ask_confirmation "Remove metadata (including quarantine) from $file?"; then
+        info "Metadata removal cancelled."
+        return 0
+    fi
     info "Removing metadata from $file..."
     xattr -d com.apple.metadata:kMDItemWhereFroms "$file" 2>/dev/null || true
     xattr -d com.apple.quarantine "$file" 2>/dev/null || true
@@ -367,9 +356,12 @@ cleanup_quarantine() {
         fi
     fi
     
-    # Clear attributes from Downloads
-    info "Removing quarantine attributes from ~/Downloads..."
-    find "$HOME/Downloads" -type f -exec xattr -d com.apple.quarantine {} 2>/dev/null \; || true
+    # Security #9: do NOT strip com.apple.quarantine across ~/Downloads.
+    # That silently disables Gatekeeper first-open checks for every
+    # downloaded file, including ones never inspected. Clearing the
+    # quarantine *history database* above is the privacy goal; per-file
+    # attribute removal stays available for one explicitly named file via
+    # remove_file_metadata (with confirmation).
 }
 
 close_app() {

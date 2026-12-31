@@ -478,7 +478,7 @@ filterfile user.filter      # User customizations
 #      require additional software to do it. For details, please
 #      refer to the documentation for your operating system.
 #
-logfile logfile
+# disabled for privacy (URL logging): logfile logfile
 #
 #  2.8. trustfile
 #  ===============
@@ -610,14 +610,14 @@ logfile logfile
 #      you read the log messages, you may even be able to solve the
 #      problem on your own.
 #
-debug     1 # Log the destination for each request. See also debug 1024.
+# disabled for privacy (URL logging): debug     1 # Log the destination for each request. See also debug 1024.
 #debug     2 # show each connection status
 #debug     4 # show tagging-related messages
 #debug     8 # show header parsing
 #debug   128 # debug redirects
 #debug   256 # debug GIF de-animation
 #debug   512 # Common Log Format
-debug  1024 # Log the destination for requests Privoxy didn't let through, and the reason why.
+# disabled for privacy (URL logging): debug  1024 # Log the destination for requests Privoxy didn't let through, and the reason why.
 debug  4096 # Startup banner and warnings
 debug  8192 # Non-fatal errors
 #debug 65536 # Log applying actions

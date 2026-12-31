@@ -88,6 +88,16 @@ check_port() {
     local host="$1"
     local port="$2"
     local timeout="${3:-1}"
+
+    # Validate before any shell interpolation: host must be a hostname/IP
+    # literal, port/timeout plain integers. (Security #9: shell injection
+    # via bash -c ".../dev/tcp/$host/$port".)
+    if [[ ! "$host" =~ ^[A-Za-z0-9._-]+$ ]] || [[ ! "$port" =~ ^[0-9]+$ ]] || [[ ! "$timeout" =~ ^[0-9]+$ ]]; then
+        return 1
+    fi
+    if [ "$port" -lt 1 ] || [ "$port" -gt 65535 ]; then
+        return 1
+    fi
     
     # Method 1: Netcat (nc)
     if command -v nc &>/dev/null; then
@@ -103,7 +113,7 @@ check_port() {
     # Method 2: Bash /dev/tcp (Fallback)
     # Note: /dev/tcp is a bash feature, not a real file.
     # We use a subshell with timeout to prevent hanging.
-    if timeout "$timeout" bash -c "echo > /dev/tcp/$host/$port" 2>/dev/null; then
+    if timeout "$timeout" bash -c 'echo > "/dev/tcp/$1/$2"' _ "$host" "$port" 2>/dev/null; then
         return 0
     fi
     
@@ -182,20 +192,23 @@ config_get() {
         return
     fi
     
-    # Use native python3 to parse JSON safely without jq dependency
-    python3 -c "
+    # Use native python3 to parse JSON. Values are passed via argv, never
+    # interpolated into the program text (Security #9: Python injection via
+    # a config path/category/key containing a quote).
+    python3 -c '
 import sys, json
+config_file, category, key, default = sys.argv[1:5]
 try:
-    with open('$config_file', 'r') as f:
+    with open(config_file, "r") as f:
         data = json.load(f)
-    val = data.get('$category', {}).get('$key')
+    val = data.get(category, {}).get(key)
     if val is None:
-        print('$default'.lower())
+        print(default.lower())
     else:
         print(str(val).lower())
 except Exception:
-    print('$default'.lower())
-" 2>/dev/null || echo "$default"
+    print(default.lower())
+' "$config_file" "$category" "$key" "$default" 2>/dev/null || echo "$default"
 }
 
 # Ensure the script is run as root (auto-elevate)
@@ -487,31 +500,32 @@ check_config_and_backup() {
         return 1
     fi
 
-    local cp_cmd="cp"
-    if [ "$use_sudo" == "sudo" ]; then
-        cp_cmd="sudo cp"
-    fi
-
+    # Explicit branches instead of unquoted $cp_cmd/$diff_cmd word-splitting.
     if [ -f "$dest" ]; then
-        # Check for difference
-        local diff_cmd="cmp -s"
-        # If we need sudo for cp, we likely need it for reading if check fails, 
-        # but let's try standard first. use sudo cmp if sudo requested.
         if [ "$use_sudo" == "sudo" ]; then
-             diff_cmd="sudo cmp -s"
-        fi
-        
-        if $diff_cmd "$src" "$dest" 2>/dev/null; then
+            if sudo cmp -s "$src" "$dest" 2>/dev/null; then
+                info "Config at $dest is identical. Skipping update."
+                return 0
+            fi
+        elif cmp -s "$src" "$dest" 2>/dev/null; then
             info "Config at $dest is identical. Skipping update."
             return 0
         fi
 
         info "Config differs at $dest. Creating backup..."
-        $cp_cmd "$dest" "${dest}.bak.$(date +%s)"
+        if [ "$use_sudo" == "sudo" ]; then
+            sudo cp "$dest" "${dest}.bak.$(date +%s)"
+        else
+            cp "$dest" "${dest}.bak.$(date +%s)"
+        fi
     fi
 
     info "Installing config to $dest..."
-    $cp_cmd "$src" "$dest"
+    if [ "$use_sudo" == "sudo" ]; then
+        sudo cp "$src" "$dest"
+    else
+        cp "$src" "$dest"
+    fi
     return 10
 }
 
@@ -569,7 +583,28 @@ require_brew() {
              info "Found Homebrew at $BREW_PREFIX/bin/brew."
         else
             if ask_confirmation "Homebrew is required but not found. Install it?"; then
-                 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+                 # Security #9: never pipe a remote script straight into a
+                 # shell. Download over HTTPS to a private temp file, show
+                 # its SHA-256, and require a second default-No confirmation
+                 # before executing it. (Homebrew publishes no checksum for
+                 # the installer, so this is transparency, not verification.)
+                 local brew_installer
+                 brew_installer=$(mktemp "${TMPDIR:-/tmp}/b-a-brew-install.XXXXXX") || die "Could not create temp file."
+                 if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$brew_installer" https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh; then
+                     rm -f "$brew_installer"
+                     die "Failed to download Homebrew installer."
+                 fi
+                 warn "Downloaded Homebrew installer (unverified upstream script)."
+                 if command -v shasum >/dev/null 2>&1; then
+                     info "SHA-256: $(shasum -a 256 "$brew_installer" | awk '{print $1}')"
+                 fi
+                 if ask_confirmation "Execute the downloaded Homebrew installer script?"; then
+                     /bin/bash "$brew_installer"
+                 else
+                     rm -f "$brew_installer"
+                     die "Homebrew installation cancelled."
+                 fi
+                 rm -f "$brew_installer"
                  # Re-check
                  if [ -x "$BREW_PREFIX/bin/brew" ]; then
                     export PATH="$BREW_PREFIX/bin:$PATH"
@@ -596,11 +631,22 @@ manage_service() {
     action_pretty="$(tr '[:lower:]' '[:upper:]' <<< "${action:0:1}")${action:1}"
     info "$action_pretty $service..."
 
-    local cmd_prefix=""
-    if [ "$as_root" == "true" ]; then cmd_prefix="sudo"; fi
+    # Allowlist action/service; explicit sudo branch (no unquoted splitting).
+    case "$action" in
+        start|stop|restart|list) ;;
+        *) error "Invalid service action: $action"; return 1 ;;
+    esac
+    if [[ ! "$service" =~ ^[A-Za-z0-9._-]+$ ]]; then
+        error "Invalid service name: $service"
+        return 1
+    fi
 
     local output
-    output=$($cmd_prefix brew services "$action" "$service" 2>&1)
+    if [ "$as_root" == "true" ]; then
+        output=$(sudo brew services "$action" "$service" 2>&1)
+    else
+        output=$(brew services "$action" "$service" 2>&1)
+    fi
     local exit_code=$?
 
     if [ $exit_code -eq 0 ]; then
@@ -612,7 +658,11 @@ manage_service() {
 
     # Verify actual state to handle idempotency robustly
     local status
-    status=$($cmd_prefix brew services list 2>/dev/null | grep "^$service " | awk '{print $2}')
+    if [ "$as_root" == "true" ]; then
+        status=$(sudo brew services list 2>/dev/null | grep "^$service " | awk '{print $2}')
+    else
+        status=$(brew services list 2>/dev/null | grep "^$service " | awk '{print $2}')
+    fi
 
     if [[ "$action" == "start" || "$action" == "restart" ]]; then
         if [ "$status" == "started" ]; then
@@ -738,28 +788,35 @@ set_launchctl() {
         fi
     fi
 
-    if [ "$use_sudo" == "sudo" ]; then
-        if [ "$action" == "bootout" ]; then
-            execute_sudo "$desc" launchctl bootout system/$service_name
-        elif [[ "$action" == *" "* ]]; then
-            local cmd opts
-            cmd=$(echo "$action" | awk '{print $1}')
-            opts=$(echo "$action" | awk '{$1=""; print $0}' | sed 's/^ *//')
-            execute_sudo "$desc" launchctl $cmd "$service" $opts
+    # Allowlist the action (Security #9: previously $cmd/$opts/$action were
+    # word-split unquoted into a possibly-sudo launchctl invocation).
+    local lc_cmd="" lc_opt=""
+    case "$action" in
+        bootout|disable|enable|load|unload) lc_cmd="$action" ;;
+        "unload -w"|"load -w") lc_cmd="${action%% *}"; lc_opt="-w" ;;
+        *) error "Invalid launchctl action: $action"; return 1 ;;
+    esac
+
+    if [ "$lc_cmd" == "bootout" ]; then
+        if [ "$use_sudo" == "sudo" ]; then
+            execute_sudo "$desc" launchctl bootout "system/$service_name"
         else
-            execute_sudo "$desc" launchctl $action "$service"
+            info "$desc"
+            launchctl bootout "system/$service_name"
+        fi
+    elif [ -n "$lc_opt" ]; then
+        if [ "$use_sudo" == "sudo" ]; then
+            execute_sudo "$desc" launchctl "$lc_cmd" "$lc_opt" "$service"
+        else
+            info "$desc"
+            launchctl "$lc_cmd" "$lc_opt" "$service"
         fi
     else
-        info "$desc"
-        if [ "$action" == "bootout" ]; then
-            launchctl bootout system/$service_name
-        elif [[ "$action" == *" "* ]]; then
-            local cmd opts
-            cmd=$(echo "$action" | awk '{print $1}')
-            opts=$(echo "$action" | awk '{$1=""; print $0}' | sed 's/^ *//')
-            launchctl $cmd "$service" $opts
+        if [ "$use_sudo" == "sudo" ]; then
+            execute_sudo "$desc" launchctl "$lc_cmd" "$service"
         else
-            launchctl $action "$service"
+            info "$desc"
+            launchctl "$lc_cmd" "$service"
         fi
     fi
 }

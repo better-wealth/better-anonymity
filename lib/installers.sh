@@ -37,10 +37,25 @@ install_privoxy() {
         local TEMP_CONFIG
         TEMP_CONFIG=$(mktemp /tmp/privoxy_config.XXXXXX)
         cp "$CONFIG_SRC/config" "$TEMP_CONFIG"
-        
-        # Patch for ARM if needed
+
+        # Security #9: Privoxy must not log browsing destinations. Strip any
+        # logfile directive and the URL-logging debug levels (1 = destination
+        # per request, 512 = Common Log Format, 1024 = blocked destinations)
+        # from the deployed config, whatever the source config contains.
+        # (Source configs under config/privoxy/ should be fixed too.)
+        sed_in_place '/^logfile[[:space:]]/d' "$TEMP_CONFIG"
+        sed_in_place '/^debug[[:space:]][[:space:]]*1[[:space:]]/d' "$TEMP_CONFIG"
+        sed_in_place '/^debug[[:space:]][[:space:]]*512[[:space:]]/d' "$TEMP_CONFIG"
+        sed_in_place '/^debug[[:space:]][[:space:]]*1024[[:space:]]/d' "$TEMP_CONFIG"
+
+        # Patch for ARM if needed. BREW_PREFIX is interpolated into a sed
+        # program, so validate it first (no |, &, or whitespace injection).
         if [ "$PLATFORM_ARCH" == "arm64" ]; then
-            sed_in_place "s|/usr/local|$BREW_PREFIX|g" "$TEMP_CONFIG"
+            if [[ "$BREW_PREFIX" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+                sed_in_place "s|/usr/local|$BREW_PREFIX|g" "$TEMP_CONFIG"
+            else
+                warn "Skipping Privoxy prefix patch: unexpected BREW_PREFIX '$BREW_PREFIX'."
+            fi
         fi
         
         # Use Core Helper
@@ -454,7 +469,11 @@ install_unbound() {
     cp "$CONF_SRC" "$TEMP_CONF"
     
     if [[ "$BREW_PREFIX" != "/usr/local" ]]; then
-        sed_in_place "s|/usr/local|$BREW_PREFIX|g" "$TEMP_CONF"
+        if [[ "$BREW_PREFIX" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            sed_in_place "s|/usr/local|$BREW_PREFIX|g" "$TEMP_CONF"
+        else
+            warn "Skipping Unbound prefix patch: unexpected BREW_PREFIX '$BREW_PREFIX'."
+        fi
     fi
     
     # Use Helper with sudo
@@ -559,15 +578,26 @@ harden_firefox() {
     local updater_url="https://raw.githubusercontent.com/arkenfox/user.js/128.0/updater.sh"
     local cleaner_url="https://raw.githubusercontent.com/arkenfox/user.js/128.0/prefsCleaner.sh"
     
-    if ! curl -L -s -o "$profile_path/updater.sh" "$updater_url"; then
+    if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$profile_path/updater.sh" "$updater_url"; then
         die "Failed to download updater.sh"
     fi
     chmod +x "$profile_path/updater.sh"
-    
-    if ! curl -L -s -o "$profile_path/prefsCleaner.sh" "$cleaner_url"; then
+
+    if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$profile_path/prefsCleaner.sh" "$cleaner_url"; then
         warn "Failed to download prefsCleaner.sh"
     else
         chmod +x "$profile_path/prefsCleaner.sh"
+    fi
+
+    # Security #9: updater.sh is a downloaded script we are about to execute.
+    # It is version-pinned (128.0) but upstream publishes no checksum we can
+    # verify against, so show its SHA-256 and require explicit confirmation.
+    warn "Downloaded Arkenfox updater.sh (pinned version, unverified upstream script)."
+    if command -v shasum >/dev/null 2>&1; then
+        info "updater.sh SHA-256: $(shasum -a 256 "$profile_path/updater.sh" | awk '{print $1}')"
+    fi
+    if ! ask_confirmation "Execute the downloaded Arkenfox updater.sh?"; then
+        die "Firefox hardening cancelled before executing downloaded script."
     fi
     
     # 3. Create Overrides
@@ -656,7 +686,9 @@ install_firefox_extensions() {
     else
         info "Downloading uBlock Origin..."
         local url="https://addons.mozilla.org/firefox/downloads/latest/ublock-origin/latest.xpi"
-        if ! curl -L -o "$ublock_xpi" "$url"; then
+        # Firefox verifies the add-on signature on install; -f/--proto keep
+        # us from saving an HTTP error page or downgraded response as .xpi.
+        if ! curl -fsSL --proto '=https' --tlsv1.2 -o "$ublock_xpi" "$url"; then
             warn "Failed to download uBlock Origin."
         else
             info "uBlock Origin placed in extensions folder."

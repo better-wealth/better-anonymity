@@ -5,7 +5,7 @@
 #listen-address 192.168.1.1:8118
 confdir /usr/local/etc/privoxy
 logdir  /usr/local/var/log/privoxy
-logfile logfile
+# disabled for privacy (URL logging): logfile logfile
 
 actionsfile default.action
 actionsfile match-all.action
@@ -18,8 +18,8 @@ tolerate-pipelining         1
 keep-alive-timeout          10
 socket-timeout              10
 
-debug     1  # Log the destination for each request. See also debug 1024.
-debug  1024  # Log the destination for requests Privoxy didn't let through, and the reason why.
+# disabled for privacy (URL logging): debug     1  # Log the destination for each request. See also debug 1024.
+# disabled for privacy (URL logging): debug  1024  # Log the destination for requests Privoxy didn't let through, and the reason why.
 debug  4096  # Startup banner and warnings.
 debug  8192  # Non-fatal errors
 #debug     2 # show each connection status

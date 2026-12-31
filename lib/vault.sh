@@ -3,15 +3,32 @@
 # lib/vault.sh
 # GPG-based Password Vault (Simple, Symmetrical by default)
 
-VAULT_DIR="$HOME/.better-anonymity/vault"
+VAULT_DIR="${VAULT_DIR:-$HOME/.better-anonymity/vault}"
+
+# Security #9: secret names become file paths. Allow only a single safe
+# path component -- no "/", no "..", no leading dot/dash -- so a name like
+# "../../.ssh/authorized_keys" can never escape the vault directory.
+vault_validate_name() {
+    local name="$1"
+    if [[ ! "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ ]] || [[ "$name" == *".."* ]]; then
+        error "Invalid secret name: $name (use letters, digits, '.', '_' or '-'; no path separators)"
+        return 1
+    fi
+    return 0
+}
 
 vault_init() {
+    if [ -L "$VAULT_DIR" ]; then
+        error "Refusing to use vault: $VAULT_DIR is a symlink."
+        return 1
+    fi
     if [ ! -d "$VAULT_DIR" ]; then
         info "Initializing Vault at $VAULT_DIR..."
         mkdir -p "$VAULT_DIR"
         chmod 700 "$VAULT_DIR"
         success "Vault initialized."
     else
+        chmod 700 "$VAULT_DIR" 2>/dev/null || true
         info "Vault already exists at $VAULT_DIR."
     fi
 }
@@ -22,12 +39,15 @@ vault_write() {
         error "No name provided."
         return 1
     fi
-    
+    vault_validate_name "$name" || return 1
 
-    
-    vault_init
-    
+    vault_init || return 1
+
     local target_file="$VAULT_DIR/${name}.gpg"
+    if [ -L "$target_file" ]; then
+        error "Refusing to write through symlink: $target_file"
+        return 1
+    fi
     if [ -f "$target_file" ]; then
         if ! ask_confirmation "Secret exists. Overwrite?"; then
             return 0
@@ -96,8 +116,13 @@ vault_read() {
         error "No name provided."
         return 1
     fi
-    
+    vault_validate_name "$name" || return 1
+
     local target_file="$VAULT_DIR/${name}.gpg"
+    if [ -L "$target_file" ]; then
+        error "Refusing to read through symlink: $target_file"
+        return 1
+    fi
     if [ ! -f "$target_file" ]; then
         error "Secret not found: $name"
         return 1
@@ -126,7 +151,11 @@ vault_read() {
 }
 
 vault_list() {
-    vault_init
+    vault_init || return 1
     info "Vault Contents:"
-    ls -1 "$VAULT_DIR" | sed 's/\.gpg$//'
+    local entry
+    for entry in "$VAULT_DIR"/*.gpg; do
+        [ -f "$entry" ] && [ ! -L "$entry" ] || continue
+        basename "$entry" .gpg
+    done
 }

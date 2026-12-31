@@ -211,10 +211,11 @@ hardening_configure_privacy() {
     if command -v python3 >/dev/null 2>&1; then
         local plist_path="$HOME/Library/Preferences/com.apple.Spotlight.plist"
         # Helper script to modify the specialized array-of-dicts
-        python3 -c "
+        # Path via argv, never interpolated into program text (Security #9).
+        python3 -c '
 import plistlib, os, sys
 
-path = os.path.expanduser('$plist_path')
+path = os.path.expanduser(sys.argv[1])
 if not os.path.exists(path):
     sys.exit(0) # Nothing to modify
 
@@ -236,8 +237,8 @@ try:
             plistlib.dump(pl, f)
         print('Updated Spotlight preferences.')
 except Exception as e:
-    print(f'Error updating Spotlight plist: {e}')
-"
+    print(f"Error updating Spotlight plist: {e}")
+' "$plist_path"
     else
         # Fallback if Python is missing: Just warn, don't overwrite user config destructively.
         warn "Python3 not found. Skipping granular Spotlight configuration to preserve user settings."
@@ -810,7 +811,28 @@ hardening_secure_sudoers() {
     fi
     
     info "Enforcing strict sudo timeout (timestamp_timeout=0)..."
-    execute_sudo "Set Sudo Timeout" sh -c "echo 'Defaults timestamp_timeout=0' > /etc/sudoers.d/ba_timeout && chmod 0440 /etc/sudoers.d/ba_timeout"
+    # Security #9: never write sudoers.d blind. Stage the file, validate it
+    # with visudo -cf, and only then install it root-owned 0440. A malformed
+    # sudoers file can lock out sudo entirely.
+    local tmp_sudoers
+    tmp_sudoers=$(mktemp "${TMPDIR:-/tmp}/b-a-sudoers.XXXXXX") || return 1
+    printf 'Defaults timestamp_timeout=0\n' > "$tmp_sudoers"
+    chmod 0440 "$tmp_sudoers"
+    if ! command -v visudo >/dev/null 2>&1; then
+        warn "visudo not found; refusing to write /etc/sudoers.d/ba_timeout unvalidated."
+        rm -f "$tmp_sudoers"
+        return 1
+    fi
+    if ! visudo -cf "$tmp_sudoers" 2>/dev/null; then
+        warn "visudo rejected the staged sudoers file; not installing it."
+        rm -f "$tmp_sudoers"
+        return 1
+    fi
+    if ! execute_sudo "Set Sudo Timeout" install -m 0440 -o root -g wheel "$tmp_sudoers" /etc/sudoers.d/ba_timeout; then
+        rm -f "$tmp_sudoers"
+        return 1
+    fi
+    rm -f "$tmp_sudoers"
 }
 
 hardening_set_umask() {

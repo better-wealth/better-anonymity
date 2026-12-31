@@ -33,6 +33,9 @@ sudo() {
     fi
 }
 
+execute_sudo() { echo "SUDO_EXEC: $*"; }
+visudo() { echo "VISUDO: $*"; return 0; }
+
 start_suite "Sudoers Smart Audit"
 
 # Source library (mocking sudo before source isn't enough if sourced functions call sudo directly,

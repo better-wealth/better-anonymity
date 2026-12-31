@@ -109,21 +109,16 @@ fail() {
 # Global Test Mocks (No User Interaction)
 # ========================================
 
-# Prevent sudo from prompting for passwords
+# Safe sudo mock: NEVER executes the wrapped command, so a test can
+# never mutate the host (the previous mock passed "$@" through and ran
+# it unprivileged, which could still modify user-writable state).
+# Invocations are recorded for assertions: set SUDO_MOCK_LOG to a file
+# path to append one "sudo <args>" line per call.
 sudo() {
-    # Mock sudo to prevent password prompts
-    # If called with -v (validate), just succeed
-    if [[ "$1" == "-v" ]]; then
-        return 0
+    if [ -n "${SUDO_MOCK_LOG:-}" ]; then
+        printf 'sudo %s\n' "$*" >> "$SUDO_MOCK_LOG"
     fi
-    # If called with -n (non-interactive), run the command
-    if [[ "$1" == "-n" ]]; then
-        shift
-        "$@"
-        return $?
-    fi
-    # For other cases, just run the command without sudo
-    "$@"
-    return $?
+    echo "[mock sudo] $*" >&2
+    return 0
 }
 export -f sudo

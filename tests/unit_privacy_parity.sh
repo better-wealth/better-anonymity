@@ -135,7 +135,7 @@ export HOME="$USER_HOME_BACKUP"
 assert_contains "$OUTPUT" "Clearing File Quarantine Logs" "Should start quarantine cleanup"
 # Implementation removes the file instead of SQL delete
 assert_match "$OUTPUT" "SQLITE_CALL: .*QuarantineEventsV2 DELETE FROM" "Should execute sqlite delete"
-assert_contains "$OUTPUT" "FIND_CALL: $test_db_dir/Downloads -type f -exec xattr -d com.apple.quarantine {}" "Should find and remove xattr"
+if [[ "$OUTPUT" == *"Downloads"* ]]; then fail "Must NOT strip quarantine across Downloads"; else pass "Quarantine attrs in Downloads left intact"; fi
 
 
 # Test 3: Memory Purge

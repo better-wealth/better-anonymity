@@ -10,22 +10,27 @@ network_set_dns() {
     case $provider in
         "localhost"|"dnscrypt-proxy"|"dnscrypt"|"unbound")
             dns_servers="127.0.0.1"
+            local -a dns_args=(127.0.0.1)
             info "Setting DNS to Localhost (127.0.0.1)..."
             ;;
         "quad9")
             dns_servers="9.9.9.9 149.112.112.112"
+            local -a dns_args=(9.9.9.9 149.112.112.112)
             info "Setting DNS to Quad9..."
             ;;
         "mullvad")
             dns_servers="194.242.2.2 194.242.2.3"
+            local -a dns_args=(194.242.2.2 194.242.2.3)
             info "Setting DNS to Mullvad..."
             ;;
         "cloudflare")
             dns_servers="1.1.1.1 1.0.0.1"
+            local -a dns_args=(1.1.1.1 1.0.0.1)
             info "Setting DNS to Cloudflare..."
             ;;
         "default"|"dhcp"|"empty"|"system")
             dns_servers="empty"
+            local -a dns_args=(empty)
             info "Resetting DNS to System Default (DHCP)..."
             ;;
         *)
@@ -66,12 +71,29 @@ network_set_dns() {
 
         # Requires sudo
         # Note: We must ensure standard IFS for word splitting of dns_servers
-        execute_sudo "Set DNS for $service" networksetup -setdnsservers "$service" $dns_servers
+        execute_sudo "Set DNS for $service" networksetup -setdnsservers "$service" "${dns_args[@]}"
     done
     
     execute_sudo "Flush DNS cache" dscacheutil -flushcache
     execute_sudo "Kill mDNSResponder" killall -HUP mDNSResponder
     info "DNS updated and cache flushed."
+}
+
+# Security #9: a remote hosts file is untrusted input for root-owned
+# /etc/hosts. Keep only blank/comment lines and sinkhole entries
+# (0.0.0.0/127.0.0.1 + a valid hostname, optional inline comment). A
+# poisoned list mapping e.g. a bank domain to an attacker IP is dropped.
+filter_hosts_blocklist() {
+    awk '
+        /^[[:space:]]*$/ { print; next }
+        /^[[:space:]]*#/ { print; next }
+        {
+            if (($1 == "0.0.0.0" || $1 == "127.0.0.1") &&
+                $2 ~ /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$/ &&
+                (NF == 2 || $3 ~ /^#/)) {
+                print $1 " " $2
+            }
+        }'
 }
 
 network_update_hosts() {
@@ -90,10 +112,17 @@ network_update_hosts() {
     # Ensure config dir exists
     if [ ! -d "$CONFIG_DIR" ]; then mkdir -p "$CONFIG_DIR"; fi
     
-    # Try downloading
-    if curl -sS -o "$LOCAL_BLOCKLIST" "$BLOCKLIST_URL"; then
-        info "Blocklist downloaded successfully."
+    # Download to a private temp file, validate, and only then refresh the
+    # cache -- never write unvalidated remote content straight into config/
+    # (which is later copied into /etc/hosts with sudo).
+    local DOWNLOAD_TMP
+    DOWNLOAD_TMP=$(mktemp "${TMPDIR:-/tmp}/b-a-hosts.XXXXXX") || return 1
+    if curl -fsS --proto '=https' --tlsv1.2 -o "$DOWNLOAD_TMP" "$BLOCKLIST_URL" && [ -s "$DOWNLOAD_TMP" ]; then
+        filter_hosts_blocklist < "$DOWNLOAD_TMP" > "$LOCAL_BLOCKLIST"
+        rm -f "$DOWNLOAD_TMP"
+        info "Blocklist downloaded and validated successfully."
     else
+        rm -f "$DOWNLOAD_TMP"
         warn "Download failed."
         if [ -f "$LOCAL_BLOCKLIST" ]; then
             warn "Using cached blocklist from $LOCAL_BLOCKLIST"
@@ -109,7 +138,7 @@ network_update_hosts() {
     
     echo "$START_MARKER" > "$TEMP_BLOCKLIST"
     echo "# StevenBlack Hosts Blocklist (Updated: $(date))" >> "$TEMP_BLOCKLIST"
-    cat "$LOCAL_BLOCKLIST" >> "$TEMP_BLOCKLIST"
+    filter_hosts_blocklist < "$LOCAL_BLOCKLIST" >> "$TEMP_BLOCKLIST"
     echo "$END_MARKER" >> "$TEMP_BLOCKLIST"
     
     # 3. Apply to "$HOSTS_FILE" via Build & Swap

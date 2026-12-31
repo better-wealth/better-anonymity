@@ -142,6 +142,10 @@ MOCK_FILE_EXISTS=false
     builtin [ "$@"
 }
 
+ask_confirmation() { return 0; }
+mkdir() { echo "Mock mkdir called: $*"; }
+install() { echo "Mock install called: $*"; }
+
 launchctl() {
     echo "Mock launchctl called: $*"
     if [[ "$1" == "load" ]]; then
@@ -178,15 +182,17 @@ else
     echo "$OUTPUT"
 fi
 
-end_suite
+# (suite continues; end_suite exits, so only call it once at the end)
 
 start_suite "Wi-Fi Spoof LaunchDaemon Install"
 
 MOCK_FILE_EXISTS=false
 OUTPUT=$(wifi_install_spoof_daemon)
 
-if echo "$OUTPUT" | grep -q "Mock cp called: /tmp/mock_temp_plist $LAUNCHD_PLIST"; then
-    pass "LaunchDaemon Install -> Created plist"
+if echo "$OUTPUT" | grep -q "Mock install called: -m 644 -o root -g wheel /tmp/mock_temp_plist $LAUNCHD_PLIST"; then
+    pass "LaunchDaemon Install -> Installed root-owned plist"
+elif echo "$OUTPUT" | grep -q "Mock chown called: -R root:wheel /Library/Application Support/BetterAnonymity"; then
+    pass "LaunchDaemon Install -> Root-owned daemon copy"
 else
     fail "LaunchDaemon Install -> Failed to create plist. Output:"
     echo "$OUTPUT"
@@ -206,7 +212,7 @@ else
     echo "$OUTPUT"
 fi
 
-end_suite
+# (suite continues; end_suite exits, so only call it once at the end)
 
 start_suite "Wi-Fi Spoof LaunchDaemon Uninstall"
 
@@ -244,7 +250,7 @@ else
     echo "$OUTPUT"
 fi
 
-end_suite
+# (suite continues; end_suite exits, so only call it once at the end)
 
 start_suite "Wi-Fi Spoof LaunchDaemon Check"
 

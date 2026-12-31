@@ -4,51 +4,106 @@
 # PF Hardware Firewall Management
 
 filter_pf_blocklist() {
-    # Filters standard IP blacklist to valid IPv4
-    grep -Ev "^192\.168\.|^10\.|172\.16\.|127\.0\.0\.0|0\.0\.0\.0|^#|#$" | grep -E "^[0-9]"
+    # Security #9: remote lists are untrusted input destined for a root-owned
+    # PF table file. Accept only strictly validated, globally routable IPv4
+    # addresses / CIDRs (prefix >= 8, so a poisoned list cannot blackhole
+    # large swaths of the Internet), and drop private/reserved/loopback/
+    # link-local/CGNAT/multicast/documentation ranges. Anything else --
+    # hostnames, shell/PF syntax, 999.1.1.1, leading-zero octets -- is dropped.
+    awk '
+        function valid_octet(o) {
+            return (o ~ /^(0|[1-9][0-9]*)$/ && o + 0 <= 255)
+        }
+        function is_non_global(a, b) {
+            if (a == 0 || a == 10 || a == 127) return 1
+            if (a == 100 && b >= 64 && b <= 127) return 1
+            if (a == 169 && b == 254) return 1
+            if (a == 172 && b >= 16 && b <= 31) return 1
+            if (a == 192 && (b == 0 || b == 88 || b == 168)) return 1
+            if (a == 198 && (b == 18 || b == 19 || b == 51)) return 1
+            if (a == 203 && b == 0) return 1
+            if (a >= 224) return 1
+            return 0
+        }
+        {
+            line = $0
+            sub(/\r$/, "", line)
+            gsub(/^[ \t]+|[ \t]+$/, "", line)
+            if (line == "" || line ~ /^#/) next
+            n = split(line, parts, "/")
+            if (n > 2) next
+            if (n == 2) {
+                if (parts[2] !~ /^(0|[1-9][0-9]*)$/) next
+                prefix = parts[2] + 0
+                if (prefix < 8 || prefix > 32) next
+            }
+            m = split(parts[1], oct, ".")
+            if (m != 4) next
+            ok = 1
+            for (i = 1; i <= 4; i++) if (!valid_octet(oct[i])) ok = 0
+            if (!ok) next
+            if (is_non_global(oct[1] + 0, oct[2] + 0)) next
+            print line
+        }'
 }
 
 firewall_enable_blocklist() {
     info "Downloading and building PF blocklist..."
-    
+
     local pf_dir="/etc/pf"
     local blocklist_file="$pf_dir/blocklist"
-    local temp_threats="/tmp/pf-threats.txt"
-    
+    # Security #9: private mktemp files (0600, O_EXCL), never predictable
+    # /tmp/pf-threats.txt or /tmp/pf-blocklist.tmp paths that another local
+    # user could pre-plant as symlinks and have root cp/pfctl consume.
+    local temp_raw temp_threats temp_blocklist
+    temp_raw=$(mktemp "${TMPDIR:-/tmp}/b-a-pf-raw.XXXXXX") || return 1
+    temp_threats=$(mktemp "${TMPDIR:-/tmp}/b-a-pf-threats.XXXXXX") || { rm -f "$temp_raw"; return 1; }
+    temp_blocklist=$(mktemp "${TMPDIR:-/tmp}/b-a-pf-blocklist.XXXXXX") || { rm -f "$temp_raw" "$temp_threats"; return 1; }
+
     execute_sudo "Create PF Directory" mkdir -p "$pf_dir"
     execute_sudo "Create PF Blocklist" touch "$blocklist_file"
-    
+
     # Backup pf.conf if we haven't already
     if [ ! -f /etc/pf.conf.bak ]; then
         execute_sudo "Backup pf.conf" cp -p /etc/pf.conf /etc/pf.conf.bak
     fi
-    
-    rm -f "$temp_threats" 2>/dev/null
-    touch "$temp_threats"
-    
-    # Download threat lists
-    curl -sq "https://pgl.yoyo.org/adservers/iplist.php?ipformat=&showintro=0&mimetype=plaintext" \
-             "https://www.binarydefense.com/banlist.txt" \
-             "https://rules.emergingthreats.net/blockrules/compromised-ips.txt" \
-             "https://rules.emergingthreats.net/fwrules/emerging-Block-IPs.txt" \
-             "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset" \
-             "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset" \
-             "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level3.netset" | filter_pf_blocklist >> "$temp_threats"
+
+    # Download threat lists (HTTPS only, fail on HTTP errors, per-source so
+    # one dead list does not silently truncate the rest).
+    local url
+    for url in \
+        "https://pgl.yoyo.org/adservers/iplist.php?ipformat=&showintro=0&mimetype=plaintext" \
+        "https://www.binarydefense.com/banlist.txt" \
+        "https://rules.emergingthreats.net/blockrules/compromised-ips.txt" \
+        "https://rules.emergingthreats.net/fwrules/emerging-Block-IPs.txt" \
+        "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset" \
+        "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level2.netset" \
+        "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level3.netset"; do
+        if ! curl -fsS --proto '=https' --tlsv1.2 --max-time 60 "$url" >> "$temp_raw"; then
+            warn "Failed to download threat list: $url"
+        fi
+    done
+
+    filter_pf_blocklist < "$temp_raw" > "$temp_threats"
+    rm -f "$temp_raw"
+
+    sort -u "$temp_threats" > "$temp_blocklist"
+    rm -f "$temp_threats"
 
     local total_threats
-    total_threats=$(sort "$temp_threats" | uniq | wc -l | tr -d ' ')
-    
+    total_threats=$(wc -l < "$temp_blocklist" | tr -d ' ')
+
     if [ "$total_threats" -eq 0 ]; then
         warn "Failed to download threat IPs (empty list). Aborting blocklist update."
+        rm -f "$temp_blocklist"
         return 1
     fi
     info "Successfully compiled $total_threats unique threat IPs."
-    
-    # Sort and deploy
-    sort "$temp_threats" | uniq > "/tmp/pf-blocklist.tmp"
-    execute_sudo "Deploy Blocklist File" cp "/tmp/pf-blocklist.tmp" "$blocklist_file"
-    rm -f "/tmp/pf-blocklist.tmp" "$temp_threats"
-    
+
+    # Deploy with final owner/mode in one step.
+    execute_sudo "Deploy Blocklist File" install -m 644 -o root -g wheel "$temp_blocklist" "$blocklist_file"
+    rm -f "$temp_blocklist"
+
     # Map the PF rules dynamically using a separate anchor or insert before existing ones
     # For safety, we dynamically rebuild the rules if missing
     if ! grep -q "table <blocklist> persist file" /etc/pf.conf; then
@@ -58,14 +113,14 @@ table <blocklist> persist file "/etc/pf/blocklist"\
 block drop in quick from <blocklist>\
 ' /etc/pf.conf
     fi
-    
+
     # Enable and load PF
     execute_sudo "Enable PF Firewall" pfctl -e || true
     execute_sudo "Load PF Ruleset" pfctl -f /etc/pf.conf || warn "Failed to load PF ruleset. Check syntax."
-    
+
     # Track state for uninstallation
     save_state_var "STATE_PF_BLOCKLIST" "enabled"
-    
+
     local active_rules
     active_rules=$(sudo pfctl -t blocklist -T show 2>/dev/null | wc -l | tr -d ' ')
     success "Hardware Firewall active! Blocking $active_rules malicious IPs at the kernel level."

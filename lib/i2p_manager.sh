@@ -19,7 +19,26 @@ function i2p_install() {
     echo "This will launch the I2P router in the background."
 }
 
-I2P_PID_FILE="/tmp/better-anonymity-i2p.pid"
+# Security #9: PID file lives in the private per-user state dir (0700), not
+# at a predictable world-writable /tmp path another local user could
+# pre-plant to make i2p_stop kill an arbitrary PID.
+I2P_PID_FILE="${I2P_PID_FILE:-$HOME/.better-anonymity/i2p.pid}"
+
+# Echo the PID from the pidfile only if it is numeric and the live process
+# actually looks like I2P; otherwise fail (stale/forged pidfile).
+i2p_validated_pid() {
+    [ -f "$I2P_PID_FILE" ] && [ ! -L "$I2P_PID_FILE" ] || return 1
+    local pid
+    pid=$(cat "$I2P_PID_FILE" 2>/dev/null)
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    kill -0 "$pid" >/dev/null 2>&1 || return 1
+    local cmd
+    cmd=$(ps -p "$pid" -o command= 2>/dev/null)
+    case "$cmd" in
+        *i2p*|*I2P*|*runplain*) echo "$pid" ;;
+        *) return 1 ;;
+    esac
+}
 
 function i2p_start() {
     info "Starting I2P Router..."
@@ -59,7 +78,10 @@ function i2p_start() {
              # Run in background, detached. Use 'sh' to ensure it runs even if +x is missing.
              nohup sh "$runplain" >/dev/null 2>&1 &
              local pid=$!
-             echo "$pid" > "$I2P_PID_FILE"
+             mkdir -p "$(dirname "$I2P_PID_FILE")"
+             chmod 700 "$(dirname "$I2P_PID_FILE")" 2>/dev/null || true
+             rm -f "$I2P_PID_FILE"
+             ( umask 077; echo "$pid" > "$I2P_PID_FILE" )
              success "I2P started via runplain.sh (PID: $pid)"
              return 0
         else
@@ -91,11 +113,12 @@ function i2p_stop() {
         fi
     fi
 
-    # Check PID file for fallback process
+    # Check PID file for fallback process (validated: numeric + I2P-looking
+    # process, so a forged/stale pidfile cannot make us kill arbitrary PIDs)
     if [ -f "$I2P_PID_FILE" ]; then
         local pid_from_file
-        pid_from_file=$(cat "$I2P_PID_FILE")
-        if [ -n "$pid_from_file" ] && kill -0 "$pid_from_file" 2>/dev/null; then
+        pid_from_file=$(i2p_validated_pid)
+        if [ -n "$pid_from_file" ]; then
              info "Stopping fallback process via PID file (PID: $pid_from_file)..."
              kill "$pid_from_file"
              sleep 2
@@ -172,8 +195,8 @@ function i2p_status() {
     # PID File Check
     if [ -f "$I2P_PID_FILE" ]; then
         local pid_from_file
-        pid_from_file=$(cat "$I2P_PID_FILE")
-        if [ -n "$pid_from_file" ] && kill -0 "$pid_from_file" 2>/dev/null; then
+        pid_from_file=$(i2p_validated_pid)
+        if [ -n "$pid_from_file" ]; then
             lines+=("NOTE: I2P is running via fallback (PID: $pid_from_file tracked in $I2P_PID_FILE).")
             is_running=true
         fi

@@ -104,11 +104,29 @@ notify_user() {
     local title="$1"
     local msg="$2"
     
+    # Security #9: title/msg pass via argv, never interpolated into the
+    # AppleScript program text (a quote in either was script injection).
     if [ -n "$SUDO_USER" ]; then
-        sudo -u "$SUDO_USER" osascript -e "display notification \"$msg\" with title \"$title\"" 2>/dev/null || true
+        sudo -u "$SUDO_USER" osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' "$title" "$msg" 2>/dev/null || true
     else
-        osascript -e "display notification \"$msg\" with title \"$title\"" 2>/dev/null || true
+        osascript -e 'on run argv' -e 'display notification (item 2 of argv) with title (item 1 of argv)' -e 'end run' "$title" "$msg" 2>/dev/null || true
     fi
+}
+
+# Echo PID only if pidfile holds a number whose live process is this tool's
+# captive loop; prevents killing an arbitrary recycled/forged PID.
+captive_validated_pid() {
+    [ -f "$CAPTIVE_PID_FILE" ] && [ ! -L "$CAPTIVE_PID_FILE" ] || return 1
+    local pid
+    pid=$(cat "$CAPTIVE_PID_FILE" 2>/dev/null)
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    ps -p "$pid" >/dev/null 2>&1 || return 1
+    local cmd
+    cmd=$(ps -p "$pid" -o command= 2>/dev/null)
+    case "$cmd" in
+        *better-anonymity*captive*|*better_anonymity*captive*) echo "$pid" ;;
+        *) return 1 ;;
+    esac
 }
 
 # Service Management Functions
@@ -118,12 +136,12 @@ captive_start() {
     
     if [ -f "$CAPTIVE_PID_FILE" ]; then
         local pid
-        pid=$(cat "$CAPTIVE_PID_FILE")
-        if ps -p "$pid" > /dev/null; then
+        pid=$(captive_validated_pid)
+        if [ -n "$pid" ]; then
             warn "Captive monitor is already running (PID: $pid)."
             return
         else
-            rm "$CAPTIVE_PID_FILE"
+            rm -f "$CAPTIVE_PID_FILE"
         fi
     fi
     
@@ -151,28 +169,28 @@ captive_stop() {
     fi
     
     local pid
-    pid=$(cat "$CAPTIVE_PID_FILE")
-    
-    if ps -p "$pid" > /dev/null; then
+    pid=$(captive_validated_pid)
+
+    if [ -n "$pid" ]; then
         info "Stopping process $pid..."
         kill "$pid"
-        rm "$CAPTIVE_PID_FILE"
+        rm -f "$CAPTIVE_PID_FILE"
         success "Captive Monitor stopped."
     else
-        warn "Process $pid not found. Cleaning up PID file."
-        rm "$CAPTIVE_PID_FILE"
+        warn "No validated captive process found. Cleaning up PID file."
+        rm -f "$CAPTIVE_PID_FILE"
     fi
 }
 
 captive_status() {
     if [ -f "$CAPTIVE_PID_FILE" ]; then
         local pid
-        pid=$(cat "$CAPTIVE_PID_FILE")
-        if ps -p "$pid" > /dev/null; then
+        pid=$(captive_validated_pid)
+        if [ -n "$pid" ]; then
             info "Captive Monitor is RUNNING (PID: $pid)"
             return 0
         else
-            warn "PID file exists but process $pid is dead."
+            warn "PID file exists but no validated captive process is running."
             return 1
         fi
     else

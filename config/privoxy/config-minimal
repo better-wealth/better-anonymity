@@ -8,7 +8,7 @@ actionsfile match-all.action # Actions that are applied to all sites and maybe o
 actionsfile default.action   # Main actions file
 actionsfile user.action      # User customizations
 filterfile default.filter
-logfile privoxy.log
+# disabled for privacy (URL logging): logfile privoxy.log
 
 # Listen on localhost:8118
 listen-address  127.0.0.1:8118
