@@ -104,19 +104,36 @@ firewall_enable_blocklist() {
     execute_sudo "Deploy Blocklist File" install -m 644 -o root -g wheel "$temp_blocklist" "$blocklist_file"
     rm -f "$temp_blocklist"
 
-    # Map the PF rules dynamically using a separate anchor or insert before existing ones
-    # For safety, we dynamically rebuild the rules if missing
+    # Map the PF rules in pf.conf(5) section order:
+    # tables before normalization (scrub-anchor), filter rules AFTER translation/anchors.
     if ! grep -q "table <blocklist> persist file" /etc/pf.conf; then
         info "Injecting PF hooks into /etc/pf.conf..."
-        execute_sudo "Inject PF Tables" sed -i '' '/^scrub-anchor/i\
+        local tmp_pf
+        tmp_pf=$(mktemp /tmp/better-anonymity-pf.conf.XXXXXX)
+        cp /etc/pf.conf "$tmp_pf"
+        if grep -q '^scrub-anchor' "$tmp_pf"; then
+            sed -i '' '/^scrub-anchor/i\
 table <blocklist> persist file "/etc/pf/blocklist"\
-block drop in quick from <blocklist>\
-' /etc/pf.conf
+' "$tmp_pf"
+        else
+            printf 'table <blocklist> persist file "/etc/pf/blocklist"\n%s\n' "$(cat "$tmp_pf")" > "$tmp_pf"
+        fi
+        printf '\nblock drop in quick from <blocklist>\n' >> "$tmp_pf"
+        if [ -f "$blocklist_file" ] && command -v pfctl >/dev/null 2>&1 && ! pfctl -nf "$tmp_pf" >/dev/null 2>&1; then
+            rm -f "$tmp_pf"
+            error "Generated PF ruleset failed pfctl -nf syntax validation; /etc/pf.conf untouched."
+            return 1
+        fi
+        execute_sudo "Install Validated PF Config" install -m 644 -o root -g wheel "$tmp_pf" /etc/pf.conf
+        rm -f "$tmp_pf"
     fi
 
     # Enable and load PF
     execute_sudo "Enable PF Firewall" pfctl -e || true
-    execute_sudo "Load PF Ruleset" pfctl -f /etc/pf.conf || warn "Failed to load PF ruleset. Check syntax."
+    if ! execute_sudo "Load PF Ruleset" pfctl -f /etc/pf.conf; then
+        error "Failed to load PF ruleset (pfctl -f /etc/pf.conf)."
+        return 1
+    fi
 
     # Track state for uninstallation
     save_state_var "STATE_PF_BLOCKLIST" "enabled"
