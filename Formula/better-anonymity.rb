@@ -46,7 +46,7 @@ class BetterAnonymity < Formula
     # version (not "Unknown"), and config-backed commands must work
     # (generate-password needs config/eff_short_wordlist.txt). The
     # tap formula once shipped bin/lib only and both were broken.
-    assert_equal version.to_s, shell_output("#{bin}/better-anonymity --version").strip
+    assert_match "better-anonymity #{version}", shell_output("#{bin}/better-anonymity --version")
     system "#{bin}/better-anonymity", "generate-password"
     system "#{bin}/better-anonymity", "profiles"
   end

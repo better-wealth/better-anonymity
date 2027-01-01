@@ -81,7 +81,7 @@ jobs:
         # Installed layout must be complete (the tap formula once
         # shipped bin/lib only: --version was Unknown and
         # generate-password failed for want of config/).
-        test "$(better-anonymity --version)" = "$(cat VERSION)"
+        better-anonymity --version | grep -q "better-anonymity $(cat VERSION)"
         better-anonymity generate-password >/dev/null
         better-anonymity profiles >/dev/null
 
@@ -108,7 +108,7 @@ jobs:
         PY
         python3 -m better_anonymity help
         b-a help
-        test "$(b-a --version)" = "$(cat VERSION)"
+        b-a --version | grep -q "better-anonymity $(cat VERSION)"
 
   lint:
     name: ShellCheck + tap formula sync
