@@ -42,8 +42,9 @@ step is idempotent.
 
 Updating the tap is **not automated**: it needs write access to a
 second repository — the tap is
-`johnpatrickroach/homebrew-better-anonymity` (personal account, not
-the better-wealth org) — and no cross-repository token is
+`better-wealth/homebrew-better-anonymity` (the old personal tap,
+`johnpatrickroach/homebrew-better-anonymity`, is archived) — and
+no cross-repository token is
 configured for CI. The tap formula must be a **byte-copy** of this
 repo's `Formula/better-anonymity.rb`; CI enforces that once the
 formula version equals `VERSION` (the tap once diverged and shipped
@@ -68,7 +69,7 @@ secret and a real cross-repo step, or update manually:
    breakage) and byte-compares it against the tap.
 3. Copy the updated formula byte-for-byte into the tap repository
    (`Formula/better-anonymity.rb` in
-   `johnpatrickroach/homebrew-better-anonymity`).
-4. Verify: `brew update && brew install johnpatrickroach/better-anonymity/better-anonymity`,
+   `better-wealth/homebrew-better-anonymity`).
+4. Verify: `brew update && brew install better-wealth/better-anonymity/better-anonymity`,
    then `better-anonymity --version` and
    `better-anonymity generate-password`.

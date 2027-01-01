@@ -127,7 +127,7 @@ jobs:
 
     - name: Tap formula must byte-match in-repo formula (released state)
       run: |
-        # Users install from johnpatrickroach/homebrew-better-anonymity.
+        # Users install from better-wealth/homebrew-better-anonymity.
         # Its formula once diverged and shipped an incomplete layout
         # CI never tested. In released state (formula version ==
         # VERSION) the tap copy must be a byte-copy of the in-repo
@@ -143,11 +143,11 @@ jobs:
         if formula_version != version:
             print("::notice::Formula not yet updated for this version; tap sync check skipped until release.")
             sys.exit(0)
-        url = "https://raw.githubusercontent.com/johnpatrickroach/homebrew-better-anonymity/main/Formula/better-anonymity.rb"
+        url = "https://raw.githubusercontent.com/better-wealth/homebrew-better-anonymity/main/Formula/better-anonymity.rb"
         tap = urllib.request.urlopen(url, timeout=30).read()
         if tap != formula:
             print("::error::Tap formula differs from in-repo Formula/better-anonymity.rb.")
-            print("Copy the in-repo formula byte-for-byte to johnpatrickroach/homebrew-better-anonymity (see docs/RELEASING.md).")
+            print("Copy the in-repo formula byte-for-byte to better-wealth/homebrew-better-anonymity (see docs/RELEASING.md).")
             sys.exit(1)
         print("Tap formula byte-matches in-repo formula.")
         PY

@@ -14,7 +14,7 @@ name: Release
 #
 # The Homebrew tap formula update is intentionally NOT automated
 # here: it needs write access to
-# johnpatrickroach/homebrew-better-anonymity and no cross-repository
+# better-wealth/homebrew-better-anonymity and no cross-repository
 # token is configured. The final step prints the manual instructions
 # instead of faking success. CI verifies the tap formula byte-matches
 # Formula/better-anonymity.rb once the formula version equals VERSION.
@@ -112,6 +112,6 @@ jobs:
         echo "Tap update is manual (no cross-repo token configured)."
         echo "Follow docs/RELEASING.md: hash the $TAG_NAME tarball,"
         echo "update url/sha256/version in Formula/better-anonymity.rb,"
-        echo "copy it byte-for-byte to johnpatrickroach/homebrew-better-anonymity"
+        echo "copy it byte-for-byte to better-wealth/homebrew-better-anonymity"
         echo "Formula/better-anonymity.rb, and verify the install:"
-        echo "  brew install johnpatrickroach/better-anonymity/better-anonymity"
+        echo "  brew install better-wealth/better-anonymity/better-anonymity"
