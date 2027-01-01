@@ -609,6 +609,15 @@ case "$COMMAND" in
     profiles|profile)
         profiles_print
         ;;
+    multitor)
+        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.multitor "$@"
+        ;;
+    transports)
+        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import inspect_transports; print(json.dumps(inspect_transports(), indent=2))'
+        ;;
+    net-snapshot)
+        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.network_snapshot "$@"
+        ;;
 
     harden-firefox)
          load_module "installers"
