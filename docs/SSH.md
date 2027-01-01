@@ -8,6 +8,13 @@ The **ssh daemon** (`sshd`) listens for incoming connections. By default on macO
 ### Better-Anonymity Configuration
 We provide a hardened `sshd_config` based on industry best practices (e.g., [drduh/config](https://github.com/drduh/config)).
 
+`config/ssh/sshd_config` is a template, not a file to copy verbatim:
+`ssh harden-sshd` renders `AllowUsers` to your own account and
+`HostKey` lines from the host keys that exist on the machine,
+validates the staged file with `sshd -t` before installing, backs
+up the previous config, and auto-restores it if the installed
+config fails validation.
+
 **Key Features:**
 - **Protocol 2 Only**: Disables insecure legacy protocols.
 - **Key-Based Auth Only**: Disables Password Authentication. You MUST use SSH keys.

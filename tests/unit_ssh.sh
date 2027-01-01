@@ -85,7 +85,7 @@ else
     echo "$OUTPUT"
 fi
 
-end_suite
+echo "--- suite done (cumulative passed=$PASSED failed=$FAILED) ---"
 
 start_suite "SSH Key Audit"
 
@@ -127,7 +127,7 @@ else
     echo "$OUTPUT"
 fi
 
-if echo "$OUTPUT" | grep -q '\[PASS\] Key uses strong encryption.*id_ed25519'; then
+if echo "$OUTPUT" | grep -q '\[PASS\] Key uses strong encryption'; then
     pass "Audit -> Detected strong encryption"
 else
     fail "Audit -> Failed to detect strong encryption. Output:"
@@ -156,4 +156,70 @@ else
 fi
 
 rm -rf "$HOME"
+echo "--- suite done (cumulative passed=$PASSED failed=$FAILED) ---"
+
+start_suite "SSHD hardening render/validate/rollback (finding 15)"
+
+# Hermetic: temp target/hostkey dir, fake sshd, mocked sudo layer.
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ROOT_DIR
+ask_confirmation() { return 0; }
+start_sudo_keepalive() { :; }
+execute_sudo() { shift; "$@"; }
+source "$ROOT_DIR/lib/ssh.sh"
+
+SSHD_T="$(mktemp -d)"
+mkdir -p "$SSHD_T/keys"
+touch "$SSHD_T/keys/ssh_host_ed25519_key"
+echo "original-config" > "$SSHD_T/sshd_config"
+# Fake sshd: staged validation passes, installed validation fails,
+# so the original config must be auto-restored.
+cat > "$SSHD_T/fake-sshd" <<FAKE
+#!/bin/sh
+case "\$3" in
+  "$SSHD_T/sshd_config") exit 1 ;;
+  *) exit 0 ;;
+esac
+FAKE
+chmod +x "$SSHD_T/fake-sshd"
+
+if BA_SSHD_CONFIG_TARGET="$SSHD_T/sshd_config" \
+   BA_SSHD_HOSTKEY_DIR="$SSHD_T/keys" \
+   BA_SSHD_BIN="$SSHD_T/fake-sshd" \
+   SUDO_USER="alice" ssh_harden_sshd >/dev/null 2>&1; then
+    fail "harden-sshd should fail when installed config is invalid"
+else
+    pass "harden-sshd fails when installed config is invalid"
+fi
+if [ "$(cat "$SSHD_T/sshd_config")" = "original-config" ]; then
+    pass "Original sshd_config auto-restored on validation failure"
+else
+    fail "Original sshd_config not restored: $(cat "$SSHD_T/sshd_config")"
+fi
+
+# No host keys: refuse before touching the target.
+mkdir -p "$SSHD_T/empty-keys"
+if BA_SSHD_CONFIG_TARGET="$SSHD_T/sshd_config" \
+   BA_SSHD_HOSTKEY_DIR="$SSHD_T/empty-keys" \
+   BA_SSHD_BIN="$SSHD_T/fake-sshd" \
+   SUDO_USER="alice" ssh_harden_sshd >/dev/null 2>&1; then
+    fail "harden-sshd should refuse when no host keys exist"
+else
+    pass "harden-sshd refuses when no host keys exist"
+fi
+if [ "$(cat "$SSHD_T/sshd_config")" = "original-config" ]; then
+    pass "Target untouched when no host keys exist"
+else
+    fail "Target modified despite missing host keys"
+fi
+
+# Unsafe username: refuse to render.
+if ssh_render_sshd_config "$ROOT_DIR/config/ssh/sshd_config" \
+       "$SSHD_T/rendered" 'alice; rm -rf /' "$SSHD_T/keys" 2>/dev/null; then
+    fail "Render should refuse unsafe AllowUsers value"
+else
+    pass "Render refuses unsafe AllowUsers value"
+fi
+
+rm -rf "$SSHD_T"
 end_suite

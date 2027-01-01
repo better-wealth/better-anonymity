@@ -3,8 +3,15 @@
 #ListenAddress 0.0.0.0
 #Port 2400  # /etc/systemd/system/sockets.target.wants/ssh.socket
 AddressFamily inet
-HostKey /etc/ssh/ssh_host_key
-AllowUsers sysadm proxy
+# HostKey lines are rendered by `ssh harden-sshd` from the host keys
+# that actually exist on this machine (the old static
+# /etc/ssh/ssh_host_key does not exist on macOS and sshd refused to
+# start). Do not install this file verbatim.
+__BA_HOST_KEYS__
+# AllowUsers is rendered to the invoking user ($USER) at install
+# time; the previous static value (sysadm proxy) locked the actual
+# user out of Remote Login.
+AllowUsers __BA_ALLOW_USER__
 Ciphers aes256-gcm@openssh.com
 MACs hmac-sha2-512-etm@openssh.com
 KexAlgorithms curve25519-sha256@libssh.org,diffie-hellman-group-exchange-sha256

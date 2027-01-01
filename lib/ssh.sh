@@ -100,38 +100,148 @@ ssh_audit_keys() {
     fi
 }
 
+# ssh_render_sshd_config <src> <dest> <allow_user> <hostkey_dir>
+# Renders the template: AllowUsers = the invoking user, HostKey lines
+# only for host keys that exist. Fails (writing nothing usable) when
+# the username is not a plain account name or no host key exists --
+# installing either would lock the user out / stop sshd starting.
+ssh_render_sshd_config() {
+    local src="$1"
+    local dest="$2"
+    local allow_user="$3"
+    local hostkey_dir="$4"
+
+    case "$allow_user" in
+        ""|*[!A-Za-z0-9._-]*)
+            error "Refusing to render sshd_config: unsafe AllowUsers value '$allow_user'"
+            return 1
+            ;;
+    esac
+
+    local host_keys=""
+    local key
+    for key in "$hostkey_dir"/ssh_host_ed25519_key \
+               "$hostkey_dir"/ssh_host_ecdsa_key \
+               "$hostkey_dir"/ssh_host_rsa_key; do
+        if [ -f "$key" ]; then
+            host_keys="${host_keys}HostKey $key
+"
+        fi
+    done
+    if [ -z "$host_keys" ]; then
+        error "No SSH host keys found in $hostkey_dir; enable Remote Login once so macOS generates them, then re-run."
+        return 1
+    fi
+
+    BA_RENDER_USER="$allow_user" BA_RENDER_KEYS="$host_keys" \
+    python3 - "$src" "$dest" <<'PYEOF'
+import os
+import sys
+
+with open(sys.argv[1]) as handle:
+    text = handle.read()
+text = text.replace("__BA_HOST_KEYS__\n", os.environ["BA_RENDER_KEYS"])
+text = text.replace("__BA_ALLOW_USER__", os.environ["BA_RENDER_USER"])
+if "__BA_" in text:
+    sys.exit("unrendered placeholder left in sshd_config")
+with open(sys.argv[2], "w") as handle:
+    handle.write(text)
+PYEOF
+}
+
 # ssh_harden_sshd
-# Backs up and replaces /etc/ssh/sshd_config
+# Renders, stages and validates the hardened config BEFORE installing
+# it, backs up the current config, and auto-restores the backup if
+# the installed config fails validation. The old flow copied a static
+# config (AllowUsers sysadm proxy, nonexistent HostKey) over
+# /etc/ssh/sshd_config and only validated afterwards, with no
+# rollback -- a lockout.
+# Overrides for tests: BA_SSHD_CONFIG_TARGET, BA_SSHD_HOSTKEY_DIR,
+# BA_SSHD_BIN.
 ssh_harden_sshd() {
-    warn "This will overwrite /etc/ssh/sshd_config with a hardened version."
+    local target="${BA_SSHD_CONFIG_TARGET:-/etc/ssh/sshd_config}"
+    local hostkey_dir="${BA_SSHD_HOSTKEY_DIR:-/etc/ssh}"
+    local sshd_bin="${BA_SSHD_BIN:-/usr/sbin/sshd}"
+    local allow_user="${SUDO_USER:-$USER}"
+
+    warn "This will overwrite $target with a hardened version (AllowUsers $allow_user)."
     warn "Ensure you have physical access or an alternative way in if SSH fails."
     if ! ask_confirmation "Proceed with SSHD hardening?"; then
         return 0
     fi
-
-    local target="/etc/ssh/sshd_config"
-
 
     if [ ! -f "$SSHD_CONFIG_SRC" ]; then
         error "Source config not found at $SSHD_CONFIG_SRC"
         return 1
     fi
 
-    start_sudo_keepalive # Use keepalive instead of re-exec to preserve flow
-    
-    # Use helper from core.sh
-    if check_config_and_backup "$SSHD_CONFIG_SRC" "$target" "sudo"; then
-        # Check_config_and_backup handles the copy.
-        
-        success "Configuration applied."
-        info "You must restart Remote Login for changes to take effect:"
-        info "  sudo launchctl stop com.openssh.sshd"
-        info "  sudo launchctl start com.openssh.sshd"
-        info "Or toggle 'Remote Login' in System Preferences."
+    local staged
+    staged="$(mktemp "${TMPDIR:-/tmp}/ba-sshd_config.XXXXXX")" || return 1
+    if ! ssh_render_sshd_config "$SSHD_CONFIG_SRC" "$staged" "$allow_user" "$hostkey_dir"; then
+        rm -f "$staged"
+        return 1
     fi
-    
-    # Check validity
-    execute_sudo "Test configuration" sshd -t
+
+    start_sudo_keepalive # Use keepalive instead of re-exec to preserve flow
+
+    # Validate the staged file before touching the live config.
+    # sshd -t needs root to read host keys, hence execute_sudo.
+    if ! execute_sudo "Validate staged sshd_config" "$sshd_bin" -t -f "$staged"; then
+        error "Staged sshd_config failed validation; $target left unchanged."
+        rm -f "$staged"
+        return 1
+    fi
+
+    if [ -f "$target" ] && execute_sudo "Compare sshd_config" cmp -s "$staged" "$target"; then
+        info "Config at $target is identical. Skipping update."
+        rm -f "$staged"
+        return 0
+    fi
+
+    local backup=""
+    if [ -f "$target" ]; then
+        backup="${target}.bak.$(date +%s)"
+        if ! execute_sudo "Back up sshd_config" cp "$target" "$backup"; then
+            error "Could not back up $target; aborting without changes."
+            rm -f "$staged"
+            return 1
+        fi
+        info "Backed up current config to $backup"
+    fi
+
+    if ! execute_sudo "Install sshd_config" cp "$staged" "$target"; then
+        error "Install failed; restoring previous config."
+        ssh_restore_sshd_config "$target" "$backup"
+        rm -f "$staged"
+        return 1
+    fi
+    rm -f "$staged"
+
+    # Validate what is actually installed; auto-restore on failure.
+    if ! execute_sudo "Validate installed sshd_config" "$sshd_bin" -t -f "$target"; then
+        error "Installed sshd_config failed validation; restoring previous config."
+        ssh_restore_sshd_config "$target" "$backup"
+        return 1
+    fi
+
+    success "Configuration applied and validated (AllowUsers $allow_user)."
+    info "You must restart Remote Login for changes to take effect:"
+    info "  sudo launchctl stop com.openssh.sshd"
+    info "  sudo launchctl start com.openssh.sshd"
+    info "Or toggle 'Remote Login' in System Preferences."
+}
+
+# ssh_restore_sshd_config <target> <backup-or-empty>
+ssh_restore_sshd_config() {
+    local target="$1"
+    local backup="$2"
+    if [ -n "$backup" ]; then
+        execute_sudo "Restore sshd_config backup" cp "$backup" "$target" \
+            || error "ROLLBACK FAILED: restore $backup to $target manually before restarting Remote Login."
+    else
+        execute_sudo "Remove invalid sshd_config" rm -f "$target" \
+            || error "ROLLBACK FAILED: remove $target manually before restarting Remote Login."
+    fi
 }
 
 # ssh_harden_client

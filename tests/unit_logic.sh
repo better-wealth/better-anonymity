@@ -1623,18 +1623,38 @@ execute_sudo() {
     fi
 }
 
-# Test Harden SSHD
-# Mock ask_confirmation to yes
+# Test Harden SSHD (finding 15: render AllowUsers=$USER + existing
+# HostKeys, stage+validate before install, backup + rollback)
 ask_confirmation() { return 0; }
-cp() { echo "CP_CALL: $*"; }
 chmod() { echo "CHMOD_CALL: $*"; }
 chown() { echo "CHOWN_CALL: $*"; }
-sshd() { echo "SSHD_TEST: $*"; }
-
-OUTPUT=$(ssh_harden_sshd 2>&1)
-assert_contains "$OUTPUT" "overwrite /etc/ssh/sshd_config" "Should warn"
-assert_contains "$OUTPUT" "CHECK_CALL: $ROOT_DIR/config/ssh/sshd_config /etc/ssh/sshd_config sudo" "Should check config"
-assert_contains "$OUTPUT" "SSHD_TEST: -t" "Should test config"
+unset -f cp
+SSHD_TEST_DIR=$(mktemp -d)
+mkdir -p "$SSHD_TEST_DIR/etc-ssh"
+touch "$SSHD_TEST_DIR/etc-ssh/ssh_host_ed25519_key"
+echo "old-config" > "$SSHD_TEST_DIR/sshd_config"
+printf '#!/bin/sh\necho "SSHD_TEST: $*" >> "%s/sshd.log"\nexit 0\n' "$SSHD_TEST_DIR" > "$SSHD_TEST_DIR/fake-sshd"
+command chmod +x "$SSHD_TEST_DIR/fake-sshd"
+execute_sudo() { shift; "$@"; }
+start_sudo_keepalive() { :; }
+OUTPUT=$(BA_SSHD_CONFIG_TARGET="$SSHD_TEST_DIR/sshd_config" \
+         BA_SSHD_HOSTKEY_DIR="$SSHD_TEST_DIR/etc-ssh" \
+         BA_SSHD_BIN="$SSHD_TEST_DIR/fake-sshd" \
+         SUDO_USER="alice" ssh_harden_sshd 2>&1)
+assert_contains "$OUTPUT" "overwrite $SSHD_TEST_DIR/sshd_config" "Should warn"
+assert_contains "$(cat "$SSHD_TEST_DIR/sshd_config")" "AllowUsers alice" "AllowUsers rendered to invoking user"
+assert_contains "$(cat "$SSHD_TEST_DIR/sshd_config")" "HostKey $SSHD_TEST_DIR/etc-ssh/ssh_host_ed25519_key" "HostKey rendered from existing key"
+assert_contains "$(cat "$SSHD_TEST_DIR/sshd.log")" "SSHD_TEST: -t -f" "Should validate config with sshd -t"
+# Staged validation must precede installed validation.
+FIRST_VALIDATE=$(head -n 1 "$SSHD_TEST_DIR/sshd.log")
+case "$FIRST_VALIDATE" in
+    *"$SSHD_TEST_DIR/sshd_config"*) fail "First sshd -t must be the staged file, not the target" ;;
+    *) pass "Staged config validated before install" ;;
+esac
+ls "$SSHD_TEST_DIR"/sshd_config.bak.* >/dev/null 2>&1 \
+    && pass "Previous sshd_config backed up" \
+    || fail "Previous sshd_config should be backed up"
+rm -rf "$SSHD_TEST_DIR"
 
 # Test Hash Hosts
 command rm -f "$HOME/.ssh/known_hosts"
