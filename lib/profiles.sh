@@ -317,6 +317,48 @@ PYEOF
     fi
 }
 
+# profile_step_enabled <key>
+# True when the effective (profile-resolved) hardening setting is on.
+# Every entry point that runs hardening steps -- harden, setup/auto,
+# the interactive menu, misc-harden -- must gate through this (or
+# profile_run_if_enabled) so the balanced safer defaults cannot be
+# bypassed by taking a different front door.
+profile_step_enabled() {
+    [ "$(profile_effective_value "$1")" = "true" ]
+}
+
+# profile_run_if_enabled <key> <function>
+profile_run_if_enabled() {
+    local key="$1"
+    local func="$2"
+    if profile_step_enabled "$key"; then
+        "$func"
+    else
+        info "Skipping $func (hardening.$key is off in profile '${BA_PROFILE:-balanced}')"
+    fi
+}
+
+# Disruptive steps with no settings key (TCC reset, privacy tweaks
+# that prompt for AirDrop/Spotlight/Bluetooth changes) are opt-in via
+# the aggressive/lockdown profiles only. In balanced they never run,
+# including under --auto/auto where prompts auto-answer yes.
+profile_disruptive_allowed() {
+    case "${BA_PROFILE:-balanced}" in
+        aggressive|lockdown) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+# profile_run_disruptive <function>
+profile_run_disruptive() {
+    local func="$1"
+    if profile_disruptive_allowed; then
+        "$func"
+    else
+        info "Skipping $func (disruptive step; opt in with --profile aggressive or lockdown)"
+    fi
+}
+
 # Human-readable profile listing + effective settings table.
 profiles_print() {
     local name key func value state

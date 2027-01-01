@@ -472,32 +472,38 @@ lifecycle_setup() {
     start_sudo_keepalive
     echo ""
 
-    # 1. macOS Hardening
-    if ask_confirmation "Step 1: Apply Basic macOS Hardening (Firewall, Sudoers, Umask)?"; then
+    # 1. macOS Hardening. Every step is gated on the effective
+    # profile/settings (lib/profiles.sh): the balanced default keeps
+    # secure_sudoers, anonymize_hostname, remove_guest and
+    # ensure_lockdown OFF here too, not just in `harden`. Opt in with
+    # --profile aggressive|lockdown. This also covers `auto`, which
+    # is this wizard with prompts auto-answered.
+    info "Hardening profile: ${BA_PROFILE:-balanced} (from ${BA_PROFILE_SOURCE:-default})"
+    if ask_confirmation "Step 1: Apply Basic macOS Hardening (profile '${BA_PROFILE:-balanced}')?"; then
         load_module "macos_hardening"
-        hardening_enable_firewall
-        hardening_secure_sudoers
-        hardening_set_umask
-        hardening_disable_bonjour
-        hardening_disable_analytics
-        
-        if ask_confirmation "Run all hardening steps (Privacy, Updates, Homebrew, etc.)?"; then
-            hardening_update_system
-            hardening_configure_privacy
-            hardening_secure_screen
-            hardening_harden_finder
-            hardening_anonymize_hostname
-            hardening_secure_homebrew
-            hardening_disable_captive_portal
-            hardening_remove_guest
-            hardening_reset_tcc
+        profile_run_if_enabled enable_firewall hardening_enable_firewall
+        profile_run_if_enabled secure_sudoers hardening_secure_sudoers
+        profile_run_if_enabled set_umask hardening_set_umask
+        profile_run_if_enabled disable_bonjour hardening_disable_bonjour
+        profile_run_if_enabled disable_analytics hardening_disable_analytics
+
+        if ask_confirmation "Run all hardening steps enabled by profile '${BA_PROFILE:-balanced}' (Privacy, Updates, Homebrew, etc.)?"; then
+            profile_run_if_enabled update_system hardening_update_system
+            profile_run_if_enabled configure_privacy hardening_configure_privacy
+            profile_run_if_enabled secure_screen hardening_secure_screen
+            profile_run_if_enabled harden_finder hardening_harden_finder
+            profile_run_if_enabled anonymize_hostname hardening_anonymize_hostname
+            profile_run_if_enabled secure_homebrew hardening_secure_homebrew
+            profile_run_if_enabled disable_captive_portal hardening_disable_captive_portal
+            profile_run_if_enabled remove_guest hardening_remove_guest
+            profile_run_disruptive hardening_reset_tcc
         fi
-        
+
         # Extended Hardening
         echo ""
         info "Checking Advanced Hardening features..."
-        hardening_ensure_filevault
-        hardening_ensure_lockdown
+        profile_run_if_enabled ensure_filevault hardening_ensure_filevault
+        profile_run_if_enabled ensure_lockdown hardening_ensure_lockdown
         
         success "Hardening applied."
     fi

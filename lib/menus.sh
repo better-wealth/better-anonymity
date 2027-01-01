@@ -60,15 +60,18 @@ menu_hardening() {
                 ;;
             4)
                 load_module "macos_hardening"
-                echo "Running Miscellaneous Hardening Steps..."
-                hardening_harden_finder
-                hardening_disable_bonjour
-                hardening_secure_sudoers
-                hardening_set_umask
-                hardening_disable_analytics
-                hardening_remove_guest
-                hardening_privacy_tweaks
-                hardening_reset_tcc
+                echo "Running Miscellaneous Hardening Steps (profile '${BA_PROFILE:-balanced}')..."
+                # Same profile gating as `harden`/`misc-harden`: the
+                # balanced safer defaults (secure_sudoers, remove_guest
+                # OFF; no TCC reset) hold in the menu too.
+                profile_run_if_enabled harden_finder hardening_harden_finder
+                profile_run_if_enabled disable_bonjour hardening_disable_bonjour
+                profile_run_if_enabled secure_sudoers hardening_secure_sudoers
+                profile_run_if_enabled set_umask hardening_set_umask
+                profile_run_if_enabled disable_analytics hardening_disable_analytics
+                profile_run_if_enabled remove_guest hardening_remove_guest
+                profile_run_disruptive hardening_privacy_tweaks
+                profile_run_disruptive hardening_reset_tcc
                 ;;
             b|back) return ;;
             *) error "Invalid option" ;;

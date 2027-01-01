@@ -173,8 +173,13 @@ dryrun_plan_misc_harden() {
             echo "[DRY-RUN]   skipped:   $func  (hardening.$key = false)"
         fi
     done
-    echo "[DRY-RUN]   would run: hardening_privacy_tweaks  (no settings key)"
-    echo "[DRY-RUN]   would run: hardening_reset_tcc  (no settings key)"
+    if profile_disruptive_allowed; then
+        echo "[DRY-RUN]   would run: hardening_privacy_tweaks  (disruptive; profile '${BA_PROFILE:-balanced}')"
+        echo "[DRY-RUN]   would run: hardening_reset_tcc  (disruptive; profile '${BA_PROFILE:-balanced}')"
+    else
+        echo "[DRY-RUN]   skipped:   hardening_privacy_tweaks  (disruptive; needs --profile aggressive|lockdown)"
+        echo "[DRY-RUN]   skipped:   hardening_reset_tcc  (disruptive; needs --profile aggressive|lockdown)"
+    fi
 }
 
 # dryrun_plan_for_command <command> [args...]

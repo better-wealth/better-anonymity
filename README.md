@@ -173,6 +173,11 @@ it never applies fixes.
     better-anonymity setup
     ```
 
+    The wizard (and `auto`, and the menu's Misc Hardening) honors
+    the same profile gating as `harden`: the balanced safer
+    defaults apply unless you explicitly opt in with
+    `--profile aggressive` or `--profile lockdown`.
+
 2. **Check Your Score**: Analyze your system's current privacy/anonymity status.
 
     ```bash

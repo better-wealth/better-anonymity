@@ -490,13 +490,7 @@ esac
 # (profile-resolved) setting enables it, so safer defaults/profile
 # choices are honored there too, not just in hardening_run_all.
 run_if_enabled() {
-    local key="$1"
-    local func="$2"
-    if [ "$(config_get hardening "$key" "$(profile_setting_value "$BA_PROFILE" "$key")")" == "true" ]; then
-        "$func"
-    else
-        info "Skipping $func (hardening.$key is off in profile '$BA_PROFILE')"
-    fi
+    profile_run_if_enabled "$1" "$2"
 }
 
 case "$COMMAND" in
@@ -720,8 +714,8 @@ case "$COMMAND" in
         run_if_enabled set_umask hardening_set_umask
         run_if_enabled disable_analytics hardening_disable_analytics
         run_if_enabled remove_guest hardening_remove_guest
-        hardening_privacy_tweaks
-        hardening_reset_tcc
+        profile_run_disruptive hardening_privacy_tweaks
+        profile_run_disruptive hardening_reset_tcc
         ;;
     update-hosts)
         load_module "network"
