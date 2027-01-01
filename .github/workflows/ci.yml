@@ -53,8 +53,9 @@ jobs:
         grep -Eq 'sha256 "[0-9a-f]{64}"' Formula/better-anonymity.rb
         grep -q 'def install' Formula/better-anonymity.rb
         grep -q 'test do' Formula/better-anonymity.rb
-        # No stale pre-org pointers anywhere in the formula.
+        # No stale pre-org pointers anywhere in the formula or README tap instructions.
         ! grep -Eq 'phaedrus|johnpatrickroach' Formula/better-anonymity.rb
+        ! grep -Eq 'brew tap johnpatrickroach|github\.com/phaedrus/' README.md
 
     - name: Verify CLI Installation (Homebrew mode, committed install logic)
       run: |
