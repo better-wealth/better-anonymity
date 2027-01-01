@@ -1,33 +1,56 @@
 name: Release
 
 # Tag-driven release: push vX.Y.Z -> version consistency check ->
-# build -> GitHub release -> PyPI publish. See docs/RELEASING.md.
+# build -> GitHub release (idempotent) -> PyPI publish. See
+# docs/RELEASING.md. Also runnable manually (workflow_dispatch with
+# an existing tag) to repair a half-finished release: every step is
+# idempotent, so re-running attaches missing assets and skips
+# already-published PyPI files instead of failing.
+#
+# Why v1.1.0 half-failed: the GitHub release was pre-created empty,
+# then the old workflow's unconditional `gh release create` failed
+# ("already exists"), skipping PyPI and leaving zero assets. The
+# create step below now uploads to the existing release instead.
+#
 # The Homebrew tap formula update is intentionally NOT automated
-# here: it needs write access to the tap repository and no
-# cross-repository token is configured. The final step prints the
-# manual instructions instead of faking success.
+# here: it needs write access to
+# johnpatrickroach/homebrew-better-anonymity and no cross-repository
+# token is configured. The final step prints the manual instructions
+# instead of faking success. CI verifies the tap formula byte-matches
+# Formula/better-anonymity.rb once the formula version equals VERSION.
 
 on:
   push:
     tags: [ 'v*' ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to (re)publish, e.g. v1.1.1'
+        required: true
+        type: string
 
 permissions:
   contents: write
+  id-token: write  # PyPI Trusted Publishing (OIDC), if configured
 
 jobs:
   release:
     runs-on: ubuntu-latest
+    env:
+      TAG_NAME: ${{ inputs.tag || github.ref_name }}
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
+      with:
+        ref: ${{ inputs.tag || github.ref }}
 
     - name: Set up Python
-      uses: actions/setup-python@v6
+      uses: actions/setup-python@v7
       with:
         python-version: '3.x'
 
     - name: Verify version consistency (tag == VERSION == setup.cfg == __init__)
       run: |
-        TAG="${GITHUB_REF_NAME#v}"
+        TAG="${TAG_NAME#v}"
         VERSION_FILE="$(tr -d '[:space:]' < VERSION)"
         SETUP_CFG="$(sed -n 's/^version = //p' setup.cfg | tr -d '[:space:]')"
         INIT="$(sed -n 's/^__version__ = "\(.*\)"/\1/p' src/better_anonymity/__init__.py)"
@@ -45,45 +68,50 @@ jobs:
         python -m build
         twine check dist/*
 
-    - name: Verify wheel contains VERSION
+    - name: Verify wheel contents (VERSION, tests, config)
       run: |
         python3 - <<'PY'
         import glob, zipfile
         wheels = glob.glob("dist/*.whl")
         assert len(wheels) == 1, wheels
         names = zipfile.ZipFile(wheels[0]).namelist()
-        assert "better_anonymity/VERSION" in names, names
+        for required in ("better_anonymity/VERSION",
+                         "better_anonymity/tests/unit_logic.sh",
+                         "better_anonymity/config/eff_short_wordlist.txt",
+                         "better_anonymity/bin/better-anonymity"):
+            assert required in names, (required, names)
         print("wheel OK:", wheels[0])
         PY
 
-    - name: Create GitHub release
+    - name: Create or update GitHub release (idempotent)
       env:
         GH_TOKEN: ${{ github.token }}
       run: |
-        # The CIS/DISA reference-PDF bundle (docs/REFERENCE.md) is
-        # attached manually by the integrator; it is not in-tree.
-        if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-          gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+        if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+          gh release upload "$TAG_NAME" dist/* --clobber
         else
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "$GITHUB_REF_NAME" \
+          gh release create "$TAG_NAME" dist/* \
+            --title "$TAG_NAME" \
             --generate-notes
         fi
 
+    # Publishes via PyPI Trusted Publishing when configured for this
+    # repo/workflow; if the PYPI_API_TOKEN secret is set it is used
+    # instead. skip-existing makes re-runs idempotent. If neither
+    # credential path is configured this step fails loudly (see
+    # docs/PUBLISHING.md for the one-time setup) -- the GitHub
+    # release above is already complete at that point.
     - name: Publish to PyPI
-      env:
-        TWINE_USERNAME: __token__
-        TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
-      run: |
-        if [ -z "$TWINE_PASSWORD" ]; then
-          echo "::error::PYPI_API_TOKEN secret is not configured; publish manually per docs/PUBLISHING.md"
-          exit 1
-        fi
-        twine upload dist/*
+      uses: pypa/gh-action-pypi-publish@release/v1
+      with:
+        password: ${{ secrets.PYPI_API_TOKEN }}
+        skip-existing: true
 
     - name: Homebrew tap formula update (manual step)
       run: |
         echo "Tap update is manual (no cross-repo token configured)."
-        echo "Follow docs/RELEASING.md: hash the $GITHUB_REF_NAME tarball,"
-        echo "update url/sha256 in Formula/better-anonymity.rb, copy it"
-        echo "to the better-wealth tap repo, and verify the install."
+        echo "Follow docs/RELEASING.md: hash the $TAG_NAME tarball,"
+        echo "update url/sha256/version in Formula/better-anonymity.rb,"
+        echo "copy it byte-for-byte to johnpatrickroach/homebrew-better-anonymity"
+        echo "Formula/better-anonymity.rb, and verify the install:"
+        echo "  brew install johnpatrickroach/better-anonymity/better-anonymity"

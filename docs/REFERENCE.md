@@ -2,14 +2,12 @@
 
 The third-party reference PDFs that used to live in `docs/reference/`
 (~24 MB) have been removed from the git tree to keep clones small.
-They will be published as a **release asset** (a reference bundle
-attached to a GitHub release of
-[better-wealth/better-anonymity](https://github.com/better-wealth/better-anonymity/releases));
-the release itself is created by the integrator, so until that asset
-exists, obtain these documents from their original publishers
-(CIS Benchmarks / DISA STIG) rather than from this repository.
-No git history was rewritten: the PDFs remain reachable in history
-before the removal commit.
+They are **not** redistributed here or as a release asset (an
+earlier version of this page promised a release-asset bundle that
+never shipped; that promise is withdrawn — link, don't vendor).
+Obtain these documents from their original publishers
+(CIS Benchmarks / DISA STIG). No git history was rewritten: the
+PDFs remain reachable in history before the removal commit.
 
 ## Removed files
 

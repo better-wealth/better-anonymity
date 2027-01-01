@@ -139,63 +139,42 @@ else
 fi
 
 
-# Test 3: SSH Config Backup
-# -------------------------
-# Test 3: SSH Config Backup
-# -------------------------
-CHECK_CONFIG_RET=1
-TEST_CONFIG_CALLED=0
-
-# Mock check_config_and_backup
-check_config_and_backup() {
-    return "$CHECK_CONFIG_RET"
-}
-
-# Mock execute_sudo for sshd -t
+# Test 3: SSH hardening validates staged config before install
+# (finding 15; replaces the old check_config_and_backup flow test)
+SSHD_T="$(mktemp -d)"
+mkdir -p "$SSHD_T/keys"
+touch "$SSHD_T/keys/ssh_host_ed25519_key"
+echo "original" > "$SSHD_T/sshd_config"
+printf '#!/bin/sh\nexit 0\n' > "$SSHD_T/fake-sshd"
+chmod +x "$SSHD_T/fake-sshd"
+VALIDATE_CALLS=""
 execute_sudo() {
-    local desc="$1"
-    if [[ "$desc" == "Test configuration"* ]]; then
-        TEST_CONFIG_CALLED=1
-    fi
+    VALIDATE_CALLS="$VALIDATE_CALLS $1"
+    shift
+    "$@"
 }
-
-# Scenario: Configs Identical (check_config returns 0)
-CHECK_CONFIG_RET=0
-TEST_CONFIG_CALLED=0
-# Mock confirm/ensure_root
 ask_confirmation() { return 0; }
-ensure_root() { return 0; }
 start_sudo_keepalive() { return 0; }
-# Mock sshd
-sshd() { return 0; }
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+export ROOT_DIR
+source "$ROOT_DIR/lib/ssh.sh"
 
-ssh_harden_sshd >/dev/null 2>&1
-# If update happens (helper returns 0), we test config.
-if [ "$TEST_CONFIG_CALLED" -eq 1 ]; then
-    pass "Should verify config if check_config succeeds"
+BA_SSHD_CONFIG_TARGET="$SSHD_T/sshd_config" \
+BA_SSHD_HOSTKEY_DIR="$SSHD_T/keys" \
+BA_SSHD_BIN="$SSHD_T/fake-sshd" \
+SUDO_USER="alice" ssh_harden_sshd >/dev/null 2>&1
+case "$VALIDATE_CALLS" in
+    *"Validate staged sshd_config"*"Validate installed sshd_config"*)
+        pass "Staged config validated before install, installed config validated after" ;;
+    *)
+        fail "Should validate staged then installed config (calls:$VALIDATE_CALLS)" ;;
+esac
+if grep -q "^AllowUsers alice$" "$SSHD_T/sshd_config"; then
+    pass "AllowUsers rendered to invoking user"
 else
-    fail "Should verify config if check_config succeeds"
+    fail "AllowUsers should be the invoking user"
 fi
-
-# Test Failure case for check_config (helper failure)
-# Actually check_config only returns 1 if file missing, otherwise it copies/updates.
-# If it returns 1, we exit early?
-# lib/ssh.sh: if check_config_and_backup ... then ... fi
-CHECK_CONFIG_RET=1
-TEST_CONFIG_CALLED=0
-ssh_harden_sshd >/dev/null 2>&1
-# Implicitly, if check fails (returns 1), we execute_sudo "Test configuration" at the end anyway?
-# Let's check lib/ssh.sh logic. 
-# It runs execute_sudo "Test configuration" regardless of if block?
-# Line 58 is OUTSIDE the if block. So it should ALWAYS run.
-# So this "Failure case" test was originally checking that CHMOD didn't run.
-# Since we removed CHMOD check, verifying TEST_CONFIG runs isn't differentiating.
-# But checking it runs is still valid idempotency check (it always runs).
-if [ "$TEST_CONFIG_CALLED" -eq 1 ]; then
-    pass "Should verify config even if check_config fails (always validates)"
-else
-    fail "Should verify config call"
-fi
+rm -rf "$SSHD_T"
 
 end_suite
 

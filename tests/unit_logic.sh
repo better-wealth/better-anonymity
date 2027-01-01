@@ -1917,6 +1917,12 @@ header() {
     echo "HEADER: $1"
 }
 
+# Setup hardening is profile-gated (finding 5); this legacy suite
+# asserts every step runs, so opt into lockdown explicitly.
+source "$(dirname "$0")/../lib/profiles.sh"
+BA_PROFILE="lockdown"
+BA_PROFILE_SOURCE="test"
+export BA_PROFILE BA_PROFILE_SOURCE
 source "$(dirname "$0")/../lib/lifecycle.sh"
 
 # Mock Installers

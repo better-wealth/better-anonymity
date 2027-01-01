@@ -17,4 +17,4 @@ def main():
 
 if __name__ == "__main__":
     main()
-__version__ = "1.1.0"
+__version__ = "1.1.1"

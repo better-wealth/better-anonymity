@@ -42,7 +42,12 @@ class BetterAnonymity < Formula
   end
 
   test do
-    # Verify the CLI exists and can print the version/help menu without crashing
-    system "#{bin}/better-anonymity", "--version"
+    # Complete-layout checks: --version must report the formula
+    # version (not "Unknown"), and config-backed commands must work
+    # (generate-password needs config/eff_short_wordlist.txt). The
+    # tap formula once shipped bin/lib only and both were broken.
+    assert_equal version.to_s, shell_output("#{bin}/better-anonymity --version").strip
+    system "#{bin}/better-anonymity", "generate-password"
+    system "#{bin}/better-anonymity", "profiles"
   end
 end

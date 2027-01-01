@@ -6,19 +6,25 @@ covers the PyPI credential setup and the manual fallback.
 
 ## Credential setup (one-time)
 
-The Release workflow uploads with Twine using the
-`PYPI_API_TOKEN` repository secret:
+The Release workflow publishes with
+`pypa/gh-action-pypi-publish`. Either credential path works:
+
+**Preferred — Trusted Publishing (no stored secret):** on PyPI,
+project `better-anonymity` -> Settings -> Publishing -> add a
+GitHub publisher: owner `better-wealth`, repository
+`better-anonymity`, workflow `release.yml`, environment (blank).
+The workflow already requests `id-token: write`.
+
+**Or — API token secret:**
 
 1. Create an API token at [pypi.org](https://pypi.org/) (Account
-   Settings -> API tokens), scoped to `better-anonymity` if the
-   project exists.
+   Settings -> API tokens), scoped to `better-anonymity`.
 2. In GitHub: repository Settings -> Secrets and variables ->
    Actions -> New repository secret named `PYPI_API_TOKEN`.
 
-(Alternatively, configure PyPI Trusted Publishing for this repo and
-the `release.yml` workflow, then drop the token; until that is
-configured, the token secret above is required and the publish step
-will fail without it.)
+Until one of these is configured the publish step fails loudly
+(the GitHub release still completes). As of v1.1.0 neither was in
+place, which is why PyPI stayed on 1.0.4.
 
 ## Manual fallback
 
