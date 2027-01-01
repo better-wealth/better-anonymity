@@ -730,8 +730,14 @@ case "$COMMAND" in
         network_enable_anonymity
         ;;
     test)
-        echo "Running Unit Tests..."
-        "$ROOT_DIR/tests/unit_logic.sh"
+        if [ -f "$ROOT_DIR/tests/unit_logic.sh" ]; then
+            echo "Running Unit Tests..."
+            bash "$ROOT_DIR/tests/unit_logic.sh"
+        else
+            error "Tests are not included in this installation ($ROOT_DIR/tests missing)."
+            error "Run them from a source checkout: tests/run_tests.sh"
+            exit 1
+        fi
         ;;
     setup)
         load_module "lifecycle"

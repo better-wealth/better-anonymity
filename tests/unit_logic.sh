@@ -2203,8 +2203,11 @@ start_suite "System State Restore"
     
     assert_contains "$OUTPUT_RESTORE" "Restoring Hostname to 'OriginalMac'" "Should announce hostname restore"
     assert_contains "$OUTPUT_RESTORE" "SUDO_EXEC: Restore Hostname scutil --set ComputerName OriginalMac" "Should restore hostname"
-    assert_contains "$OUTPUT_RESTORE" "SUDO_EXEC: Restore Default defaults write com.apple.finder AppleShowAllFiles -bool 1" "Should restore finder default"
-    assert_contains "$OUTPUT_RESTORE" "SUDO_EXEC: Restore Default defaults write com.apple.screensaver askForPasswordDelay -int 1" "Should restore screensaver delay"
+    # User domains restore WITHOUT sudo (sudo defaults write would
+    # write root's domain); only /Library/... domains use sudo.
+    assert_contains "$OUTPUT_RESTORE" "DEFAULTS_WRITE: write com.apple.finder AppleShowAllFiles -bool 1" "Should restore finder default as user"
+    assert_contains "$OUTPUT_RESTORE" "DEFAULTS_WRITE: write com.apple.screensaver askForPasswordDelay -int 1" "Should restore screensaver delay as user"
+    assert_contains "$OUTPUT_RESTORE" "SUDO_EXEC: Restore Default defaults write /Library/Preferences/com.apple.loginwindow GuestEnabled -bool 1" "System domain restores via sudo"
     assert_contains "$OUTPUT_RESTORE" "SUDO_EXEC: Enable Firewall $SOCKETFILTERFW_CMD --setglobalstate on" "Should restore firewall"
     assert_contains "$OUTPUT_RESTORE" "Restoring Homebrew Analytics (Enabling)..." "Should announce brew analytics"
     assert_contains "$OUTPUT_RESTORE" "BREW_CALL: analytics on" "Should enable brew analytics"

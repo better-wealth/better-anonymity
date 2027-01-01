@@ -63,27 +63,60 @@ setup_advanced_dns_atomic() {
 # State Management for Restore/Undo
 # ---------------------------------
 
-# Helper: Append variable to state file safely (KEY="VAL" format)
+# Helper: Append variable to state file safely (KEY="VAL" format).
+# Values are single-line encoded: backslash, quote, newline, CR and
+# tab are escaped, so multi-line values (e.g. `networksetup
+# -getdnsservers` listing several servers) survive round-trip
+# instead of restoring only the first line. Simple values keep the
+# historical plain format, and old state files remain readable.
 save_state_var() {
     local key="$1"
     local value="$2"
     local state_file="$HOME/.better-anonymity/state/restore_state.env"
-    
-    # Escape backslashes and double quotes for safe double-quoted string
+
+    mkdir -p "$(dirname "$state_file")"
     value="${value//\\/\\\\}"
     value="${value//\"/\\\"}"
-    
+    value="${value//$'\n'/\\n}"
+    value="${value//$'\r'/\\r}"
+    value="${value//$'\t'/\\t}"
+
     printf "%s=\"%s\"\n" "$key" "$value" >> "$state_file"
 }
 
-# Helper: Retrieve variable from state file (replacing source)
+# Helper: Retrieve variable from state file (replacing source).
+# Last occurrence wins: save_state_var appends updates (e.g.
+# STATE_BROWSER_HARDENING, STATE_PF_BLOCKLIST), and the old
+# first-match read silently ignored every update.
 get_state_var() {
     local key="$1"
     local state_file="$HOME/.better-anonymity/state/restore_state.env"
-    
+
     if [ -f "$state_file" ]; then
-        # Grep key, cut value, remove surrounding quotes, unescape
-        grep "^$key=" "$state_file" | head -n1 | cut -d'=' -f2- | sed 's/^"//;s/"$//' | sed 's/\\"/"/g;s/\\\\/\\/g'
+        local raw
+        raw=$(grep "^$key=" "$state_file" | tail -n 1 | cut -d'=' -f2- | sed 's/^"//;s/"$//')
+        if command -v python3 >/dev/null 2>&1; then
+            BA_STATE_RAW="$raw" python3 - <<'PYEOF'
+import os
+import sys
+
+raw = os.environ["BA_STATE_RAW"]
+out = []
+i = 0
+escapes = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\"}
+while i < len(raw):
+    char = raw[i]
+    if char == "\\" and i + 1 < len(raw) and raw[i + 1] in escapes:
+        out.append(escapes[raw[i + 1]])
+        i += 2
+    else:
+        out.append(char)
+        i += 1
+sys.stdout.write("".join(out))
+PYEOF
+        else
+            printf '%s' "$raw" | sed 's/\\"/"/g;s/\\\\/\\/g'
+        fi
     fi
 }
 
@@ -198,12 +231,25 @@ restore_default() {
     val=$(get_state_var "$var_name")
     
     if [ -n "$val" ]; then
+        # Only system domains (absolute /Library/... plists) need
+        # sudo. Running `sudo defaults write com.apple.finder ...`
+        # writes root's preference domain, not the user's, so the
+        # restore silently did nothing for user domains.
+        local use_sudo=0
+        case "$domain" in
+            /Library/*) use_sudo=1 ;;
+        esac
         if [ "$val" == "__MISSING__" ]; then
             # Delete the default if it was originally missing
-            execute_sudo "Reset Default (Delete)" defaults delete "$domain" "$key" >/dev/null 2>&1 || true
-        else
-            # Restore the saved value; let execute_sudo control output
+            if [ "$use_sudo" -eq 1 ]; then
+                execute_sudo "Reset Default (Delete)" defaults delete "$domain" "$key" >/dev/null 2>&1 || true
+            else
+                defaults delete "$domain" "$key" >/dev/null 2>&1 || true
+            fi
+        elif [ "$use_sudo" -eq 1 ]; then
             execute_sudo "Restore Default" defaults write "$domain" "$key" $type "$val" || warn "Failed to restore $domain $key"
+        else
+            defaults write "$domain" "$key" $type "$val" || warn "Failed to restore $domain $key"
         fi
     else
         # No saved state – nothing to restore
@@ -216,11 +262,24 @@ lifecycle_capture_state() {
     local state_file="$state_dir/restore_state.env"
     
     mkdir -p "$state_dir"
-    
+
+    # Capture once: the snapshot must describe the machine BEFORE
+    # better-anonymity first changed it. Re-running setup used to
+    # truncate the file and re-capture the already-hardened state,
+    # so "undo" restored the hardened values. Delete the file
+    # manually to force a fresh capture.
+    if [ -s "$state_file" ] && grep -q '^STATE_HOSTNAME=' "$state_file"; then
+        info "Existing state snapshot found; keeping the original pre-setup values ($state_file)."
+        info "Delete that file and re-run setup to capture a fresh snapshot."
+        return 0
+    fi
+
     info "Capturing extended system state..."
-    
-    # Initialize State File
-    echo "# Better Anonymity System State - $(date)" > "$state_file"
+
+    # Initialize State File (append, never truncate: earlier
+    # save_state_var updates such as STATE_PF_BLOCKLIST may already
+    # be recorded here and must survive).
+    echo "# Better Anonymity System State - $(date)" >> "$state_file"
     echo "# DO NOT EDIT MANUALLY" >> "$state_file"
     
     # Pre-calculate active service
@@ -437,6 +496,8 @@ lifecycle_restore_state() {
         sed_in_place '/POWERSHELL_TELEMETRY_OPTOUT=1/d' "$HOME/.zshrc"
         sed_in_place '/\.homebrew_secure_env/d' "$HOME/.zshrc"
         sed_in_place '/\.cli_aliases/d' "$HOME/.zshrc"
+        sed_in_place '/# Better Anonymity Aliases/d' "$HOME/.zshrc"
+        sed_in_place '/# Better Anonymity Hardening/d' "$HOME/.zshrc"
         # Also remove completion block if present (harder to regex, usually manually added by user per README)
     fi
 
@@ -909,9 +970,15 @@ lifecycle_uninstall() {
         for profile in "${profiles[@]}"; do
             if [ -f "$profile" ] && grep -q "better-anonymity/.cli_aliases" "$profile"; then
                 info "Scrubbing aliases from $(basename "$profile")..."
-                # Delete the exact 4-line block appended by the installer
-                sed -i.bak '/# Added by better-anonymity/{N;N;N;d;}' "$profile"
-                rm -f "${profile}.bak"
+                # Delete the block the installer actually appends:
+                #   # Better Anonymity Aliases
+                #   [ -f ".../.cli_aliases" ] && source ".../.cli_aliases"
+                # (The old pattern '# Added by better-anonymity' never
+                # matched anything the installer writes, so aliases
+                # survived uninstall.) Also drop a bare source line
+                # if the marker comment was edited away.
+                sed_in_place '/# Better Anonymity Aliases/{N;d;}' "$profile"
+                sed_in_place '/\.better-anonymity\/\.cli_aliases/d' "$profile"
             fi
         done
         success "Shell profiles cleaned. You may need to restart your terminal."

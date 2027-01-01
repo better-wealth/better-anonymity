@@ -1,6 +1,7 @@
 recursive-include bin *
 recursive-include lib *
 recursive-include config *
+recursive-include tests *
 include VERSION
 include README.md
 include LICENSE
