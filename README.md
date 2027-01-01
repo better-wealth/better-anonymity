@@ -53,7 +53,7 @@ Choose your preferred installation method:
 Install directly using our custom Homebrew tap:
 
 ```bash
-brew tap better-wealth/better-anonymity
+brew tap johnpatrickroach/better-anonymity
 brew install better-anonymity
 ```
 
