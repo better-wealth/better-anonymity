@@ -28,7 +28,7 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
 
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
       with:
         fetch-depth: 0
 
@@ -77,6 +77,12 @@ jobs:
         better-anonymity help
         better-anon help
         b-a help
+        # Installed layout must be complete (the tap formula once
+        # shipped bin/lib only: --version was Unknown and
+        # generate-password failed for want of config/).
+        test "$(better-anonymity --version)" = "$(cat VERSION)"
+        better-anonymity generate-password >/dev/null
+        better-anonymity profiles >/dev/null
 
     - name: Verify CLI Installation (Pip mode)
       run: |
@@ -92,5 +98,55 @@ jobs:
         assert version_file.read_text().strip() == better_anonymity.__version__, (
             version_file.read_text(), better_anonymity.__version__)
         PY
+        # `b-a test` must work in pip installs: tests ship in wheel.
+        python3 - <<'PY'
+        import pathlib, better_anonymity
+        pkg = pathlib.Path(better_anonymity.__file__).parent
+        assert (pkg / "tests" / "unit_logic.sh").is_file(), "tests missing from wheel"
+        assert (pkg / "config" / "eff_short_wordlist.txt").is_file(), "config missing from wheel"
+        PY
         python3 -m better_anonymity help
         b-a help
+        test "$(b-a --version)" = "$(cat VERSION)"
+
+  lint:
+    name: ShellCheck + tap formula sync
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@v7
+
+    - name: ShellCheck (error severity baseline)
+      run: |
+        # Baseline gate: error severity must stay clean. Warning/info
+        # findings (~600, mostly mock-function notes in tests) are
+        # tracked debt, not a gate yet; do not raise severity without
+        # burning that down first.
+        command -v shellcheck || sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+        shellcheck --severity=error bin/better-anonymity lib/*.sh tests/*.sh
+
+    - name: Tap formula must byte-match in-repo formula (released state)
+      run: |
+        # Users install from johnpatrickroach/homebrew-better-anonymity.
+        # Its formula once diverged and shipped an incomplete layout
+        # CI never tested. In released state (formula version ==
+        # VERSION) the tap copy must be a byte-copy of the in-repo
+        # formula; during development (version bumped, tag not yet
+        # cut) the check is skipped with a notice.
+        python3 - <<'PY'
+        import pathlib, re, sys, urllib.request
+        formula = pathlib.Path("Formula/better-anonymity.rb").read_bytes()
+        version = pathlib.Path("VERSION").read_text().strip()
+        match = re.search(rb'^  version "([^"]+)"', formula, re.M)
+        formula_version = match.group(1).decode() if match else None
+        print(f"VERSION={version} formula version={formula_version}")
+        if formula_version != version:
+            print("::notice::Formula not yet updated for this version; tap sync check skipped until release.")
+            sys.exit(0)
+        url = "https://raw.githubusercontent.com/johnpatrickroach/homebrew-better-anonymity/main/Formula/better-anonymity.rb"
+        tap = urllib.request.urlopen(url, timeout=30).read()
+        if tap != formula:
+            print("::error::Tap formula differs from in-repo Formula/better-anonymity.rb.")
+            print("Copy the in-repo formula byte-for-byte to johnpatrickroach/homebrew-better-anonymity (see docs/RELEASING.md).")
+            sys.exit(1)
+        print("Tap formula byte-matches in-repo formula.")
+        PY

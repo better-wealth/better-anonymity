@@ -11,6 +11,16 @@ export PROJECT_ROOT="$(dirname "$DIR")"
 export ROOT_DIR="$PROJECT_ROOT"
 cd "$PROJECT_ROOT"
 
+# Hermetic HOME for every suite: several suites do not sandbox HOME
+# themselves, and lib code under test writes under $HOME
+# (.better-anonymity state, shell profiles). Point HOME at a temp
+# dir so a test run can never mutate the developer's real home.
+# Suites that set their own TEST_HOME still override this.
+BA_TEST_HOME="$(mktemp -d)"
+trap 'rm -rf "$BA_TEST_HOME"' EXIT
+export HOME="$BA_TEST_HOME"
+export BA_TEST_SANDBOX_HOME=1
+
 # Run all test scripts in this directory
 FAILED_TESTS=0
 
