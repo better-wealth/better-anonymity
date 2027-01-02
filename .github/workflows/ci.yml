@@ -112,6 +112,11 @@ jobs:
         python3 -m better_anonymity help
         b-a help
         b-a --version | grep -q "better-anonymity $(cat VERSION)"
+        b-a generate-password >/dev/null
+        b-a profiles >/dev/null
+        b-a multitor --help >/dev/null
+        b-a transports >/dev/null
+        b-a net-snapshot status >/dev/null
 
   lint:
     name: ShellCheck + tap formula sync

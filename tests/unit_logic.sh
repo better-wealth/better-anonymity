@@ -180,6 +180,9 @@ launchctl() {
 AssetCacheManagerUtil() {
     echo "EXEC: AssetCacheManagerUtil $*"
 }
+cupsctl() {
+    echo "EXEC: cupsctl $*"
+}
 
 # Mock manage_service (Core)
 # Since tests expect "EXEC: brew services ...", we simulate that output.
@@ -1668,7 +1671,14 @@ ls "$SSHD_TEST_DIR"/sshd_config.bak.* >/dev/null 2>&1 \
     && pass "Previous sshd_config backed up" \
     || fail "Previous sshd_config should be backed up"
 rm -rf "$SSHD_TEST_DIR"
-execute_sudo() { shift; echo "SUDO_CALL: $*"; }
+execute_sudo() {
+    shift # Remove description
+    if declare -f "$1" > /dev/null; then
+        "$@"
+    else
+        echo "EXEC: $*"
+    fi
+}
 sudo() { echo "SUDO_BIN: $*"; return 1; }
 
 # Test Hash Hosts
@@ -4039,13 +4049,17 @@ sed_in_place() { echo "SED_IN_PLACE: $*"; }
 
 # Mock curl to return fake blocklist
 curl() {
-    # Check if -o local_file url was passed
-    # Just write to the file specified by arg 3 (if matches usage)
-    # network.sh usage: curl -sS -o "$LOCAL_BLOCKLIST" "$BLOCKLIST_URL"
-    # Args will be: -sS -o path url
-    
-    local output_file="$3"
-    echo "0.0.0.0 ads.example.com" > "$output_file"
+    local output_file=""
+    while [ $# -gt 0 ]; do
+        if [ "$1" = "-o" ] && [ $# -ge 2 ]; then
+            output_file="$2"
+            break
+        fi
+        shift
+    done
+    if [ -n "$output_file" ]; then
+        echo "0.0.0.0 ads.example.com" > "$output_file"
+    fi
     return 0
 }
 
