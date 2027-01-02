@@ -41,7 +41,7 @@ These scripts modify system settings, network configurations, and application pr
 * **OS Hardening**: Disables telemetry, enables firewall with hardware-level IP blocklists (`pfctl`), configures secure boot requirements.
 * **Network Privacy**: DNS configuration, Privoxy setup for local proxying, Boot-persistent MAC Spoofing via event-driven LaunchDaemons.
 * **Browser Hardening**: Automated surgical `user.js` injection for Firefox/LibreWolf privacy.
-* **Anonymity**: Scripts to assist with Tor configuration and I2P installation.
+* **Anonymity & Routing**: Tor and I2P setup, unprivileged multi-instance Tor pools with exit-node/tier policies & PAC generation (`b-a multitor`), Snowflake/meek_lite pluggable transport discovery (`b-a transports`), and pre-takeover network snapshot/restore (`b-a net-snapshot`).
 * **UX**: Automatic Sudo Keep-Alive to minimize password prompts during setup.
 
 ## Installation
@@ -225,11 +225,14 @@ You can use the interactive menu or individual commands. CLI aliases `better-ano
 
   ```bash
   b-a tor install
+  b-a multitor --help       # Unprivileged multi-Tor pools, routing policies & PAC
+  b-a transports            # Discover Snowflake / meek_lite / obfs4 pluggable transports
+  b-a net-snapshot status   # Pre-takeover macOS network snapshot & restore
   b-a install signal
   b-a dns quad9
-  b-a network-open  # Restore network defaults
-  b-a network-anon  # Enable all anonymity services
-  b-a captive monitor # Launch connectivity monitor
+  b-a network-open          # Restore network defaults
+  b-a network-anon          # Enable all anonymity services
+  b-a captive monitor       # Launch connectivity monitor
   ```
 
 ### Updates
