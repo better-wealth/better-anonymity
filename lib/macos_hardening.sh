@@ -212,7 +212,7 @@ hardening_configure_privacy() {
         local plist_path="$HOME/Library/Preferences/com.apple.Spotlight.plist"
         # Helper script to modify the specialized array-of-dicts
         # Path via argv, never interpolated into program text (Security #9).
-        python3 -c '
+        python3 - "$plist_path" <<'PY'
 import plistlib, os, sys
 
 path = os.path.expanduser(sys.argv[1])
@@ -222,7 +222,7 @@ if not os.path.exists(path):
 try:
     with open(path, 'rb') as f:
         pl = plistlib.load(f)
-    
+
     changed = False
     if 'orderedItems' in pl:
         for item in pl['orderedItems']:
@@ -231,14 +231,14 @@ try:
                 if item.get('enabled') != False:
                     item['enabled'] = False
                     changed = True
-    
+
     if changed:
         with open(path, 'wb') as f:
             plistlib.dump(pl, f)
         print('Updated Spotlight preferences.')
 except Exception as e:
     print(f"Error updating Spotlight plist: {e}")
-' "$plist_path"
+PY
     else
         # Fallback if Python is missing: Just warn, don't overwrite user config destructively.
         warn "Python3 not found. Skipping granular Spotlight configuration to preserve user settings."

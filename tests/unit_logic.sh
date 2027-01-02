@@ -1668,6 +1668,8 @@ ls "$SSHD_TEST_DIR"/sshd_config.bak.* >/dev/null 2>&1 \
     && pass "Previous sshd_config backed up" \
     || fail "Previous sshd_config should be backed up"
 rm -rf "$SSHD_TEST_DIR"
+execute_sudo() { shift; echo "SUDO_CALL: $*"; }
+sudo() { echo "SUDO_BIN: $*"; return 1; }
 
 # Test Hash Hosts
 command rm -f "$HOME/.ssh/known_hosts"
