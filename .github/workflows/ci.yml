@@ -115,6 +115,7 @@ jobs:
         b-a generate-password >/dev/null
         b-a profiles >/dev/null
         b-a multitor --help >/dev/null
+        b-a routing --help >/dev/null
         b-a transports >/dev/null
         b-a net-snapshot status >/dev/null
 

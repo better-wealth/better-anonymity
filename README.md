@@ -225,6 +225,7 @@ You can use the interactive menu or individual commands. CLI aliases `better-ano
 
   ```bash
   b-a tor install
+  b-a routing --help        # System-wide Tor routing, PF rules & config validation
   b-a multitor --help       # Unprivileged multi-Tor pools, routing policies & PAC
   b-a transports            # Discover Snowflake / meek_lite / obfs4 pluggable transports
   b-a net-snapshot status   # Pre-takeover macOS network snapshot & restore

@@ -14,7 +14,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-from better_anonymity import multitor, network_snapshot, transports
+from better_anonymity import multitor, network_snapshot, system_routing, transports
 
 
 class TestConsolidatedPythonModules(unittest.TestCase):
@@ -99,12 +99,30 @@ class TestConsolidatedPythonModules(unittest.TestCase):
             self.assertTrue(doc["active"])
             self.assertEqual(stat.S_IMODE(os.stat(state).st_mode), 0o600)
 
+    def test_system_routing_validate_config_in_memory(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            sentinel = Path(td) / "config.ini"
+            with mock.patch.object(system_routing, "CONFIG_FILE", sentinel):
+                parser, cfg, report, _meta = system_routing.validate_config_text(
+                    system_routing.DEFAULT_CONFIG_TEXT
+                )
+                self.assertTrue(parser.has_section("general"))
+                self.assertIsNotNone(cfg)
+                self.assertIsNotNone(report)
+                self.assertFalse(sentinel.exists())
+        with self.assertRaises(system_routing.AnonsurfError):
+            system_routing.validate_config_text("[profile:default]\n")
+
     def test_cli_smoke_multitor_transports_net_snapshot(self) -> None:
         cli = str(REPO_ROOT / "bin" / "better-anonymity")
 
         res_multitor = subprocess.run([cli, "multitor", "--help"], capture_output=True, text=True, check=False)
         self.assertEqual(res_multitor.returncode, 0, res_multitor.stderr)
         self.assertIn("better-anonymity multitor", res_multitor.stdout)
+
+        res_routing = subprocess.run([cli, "routing", "--help"], capture_output=True, text=True, check=False)
+        self.assertEqual(res_routing.returncode, 0, res_routing.stderr)
+        self.assertIn("status", res_routing.stdout)
 
         res_transports = subprocess.run([cli, "transports"], capture_output=True, text=True, check=False)
         self.assertEqual(res_transports.returncode, 0, res_transports.stderr)
