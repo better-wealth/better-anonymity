@@ -2,9 +2,9 @@ class BetterAnonymity < Formula
   desc "macOS CLI for advanced privacy, security hardening, and anonymity"
   homepage "https://github.com/better-wealth/better-anonymity"
   
-  url "https://github.com/better-wealth/better-anonymity/archive/refs/tags/v1.1.2.tar.gz"
-  sha256 "7524667c0fba845d55d7a2860ff485578b02d213eab785773ad8b8a8b790ef79"
-  version "1.1.2"
+  url "https://github.com/better-wealth/better-anonymity/archive/refs/tags/v1.1.3.tar.gz"
+  sha256 "0b8bbf34c455af09fe97a37583764fb3d04c0cffcb0a822b806f2346c888231a"
+  version "1.1.3"
   license "MIT"
 
   depends_on "curl"
@@ -51,5 +51,7 @@ class BetterAnonymity < Formula
     system "#{bin}/better-anonymity", "generate-password"
     system "#{bin}/better-anonymity", "profiles"
     system "#{bin}/better-anonymity", "transports"
+    assert_match "status", shell_output("#{bin}/better-anonymity routing --help")
+    assert_match "multitor", shell_output("#{bin}/better-anonymity multitor --help")
   end
 end
