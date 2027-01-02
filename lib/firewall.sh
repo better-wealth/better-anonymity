@@ -109,7 +109,7 @@ firewall_enable_blocklist() {
     if ! grep -q "table <blocklist> persist file" /etc/pf.conf; then
         info "Injecting PF hooks into /etc/pf.conf..."
         local tmp_pf
-        tmp_pf=$(mktemp /tmp/better-anonymity-pf.conf.XXXXXX)
+        tmp_pf=$(mktemp "${TMPDIR:-/tmp}/better-anonymity-pf.conf.XXXXXX") || return 1
         cp /etc/pf.conf "$tmp_pf"
         if grep -q '^scrub-anchor' "$tmp_pf"; then
             sed -i '' '/^scrub-anchor/i\
@@ -145,19 +145,38 @@ table <blocklist> persist file "/etc/pf/blocklist"\
 
 firewall_disable_blocklist() {
     info "Disabling PF blocklist..."
-    
-    # Remove from pf.conf
-    if grep -q "table <blocklist> persist file" /etc/pf.conf; then
-        execute_sudo "Remove PF Tables" sed -i '' '/table <blocklist> persist file "\/etc\/pf\/blocklist"/d' /etc/pf.conf
-        execute_sudo "Remove PF Block Drops" sed -i '' '/block drop in quick from <blocklist>/d' /etc/pf.conf
+
+    local blocklist_file="/etc/pf/blocklist"
+
+    # Stage /etc/pf.conf edits in a private temp file and validate before installing
+    if grep -q "table <blocklist> persist file" /etc/pf.conf 2>/dev/null; then
+        local tmp_pf
+        tmp_pf=$(mktemp "${TMPDIR:-/tmp}/better-anonymity-pf.conf.XXXXXX") || return 1
+        cp /etc/pf.conf "$tmp_pf"
+        sed -i '' '/table <blocklist> persist file "\/etc\/pf\/blocklist"/d' "$tmp_pf"
+        sed -i '' '/block drop in quick from <blocklist>/d' "$tmp_pf"
+        if [ -f "$blocklist_file" ] && command -v pfctl >/dev/null 2>&1 && ! pfctl -nf "$tmp_pf" >/dev/null 2>&1; then
+            rm -f "$tmp_pf"
+            error "Cleaned PF ruleset failed pfctl -nf syntax validation; /etc/pf.conf untouched."
+            return 1
+        fi
+        if ! execute_sudo "Install Validated PF Config" install -m 644 -o root -g wheel "$tmp_pf" /etc/pf.conf; then
+            rm -f "$tmp_pf"
+            error "Failed to install updated /etc/pf.conf."
+            return 1
+        fi
+        rm -f "$tmp_pf"
     fi
-    
-    execute_sudo "Flush PF Ruleset" pfctl -f /etc/pf.conf || true
-    
-    if [ -f "/etc/pf/blocklist" ]; then
-        execute_sudo "Remove Blocklist File" rm -f "/etc/pf/blocklist"
+
+    if ! execute_sudo "Flush PF Ruleset" pfctl -f /etc/pf.conf; then
+        error "Failed to flush PF ruleset (pfctl -f /etc/pf.conf)."
+        return 1
     fi
-    
+
+    if [ -f "$blocklist_file" ]; then
+        execute_sudo "Remove Blocklist File" rm -f "$blocklist_file"
+    fi
+
     save_state_var "STATE_PF_BLOCKLIST" "__MISSING__"
     success "Hardware Firewall blocklist removed."
 }

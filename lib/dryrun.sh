@@ -303,6 +303,15 @@ dryrun_plan_for_command() {
         tor)
             dryrun_note "would run Tor service command '${subcommand:-status}' (tor_dispatcher)"
             ;;
+        multitor)
+            dryrun_note "would run multi-Tor command '${subcommand:-status}' (better_anonymity.multitor)"
+            ;;
+        transports)
+            dryrun_note "would inspect available pluggable transport binaries (read-only)"
+            ;;
+        net-snapshot)
+            dryrun_note "would run network snapshot command '${subcommand:-status}' (better_anonymity.network_snapshot)"
+            ;;
         i2p)
             dryrun_note "would run I2P service command '${subcommand:-status}' (i2p_manager)"
             ;;

@@ -123,7 +123,10 @@ wifi_spoof_mac() {
         warn "airport utility not found. Using Power Cycle Race method."
         
         # Pre-authorize sudo so we don't get prompted during the critical race window
-        execute_sudo "Pre-authorizing sudo for race condition..." -v
+        if [ "$EUID" -ne 0 ]; then
+            info "Pre-authorizing sudo for race condition..."
+            sudo -v || return 1
+        fi
         
         info "Cycling Wi-Fi Power..."
         networksetup -setairportpower "$iface" off
@@ -345,6 +348,7 @@ wifi_install_spoof_daemon() {
 
 wifi_uninstall_spoof_daemon() {
     local plist_path="/Library/LaunchDaemons/com.better-anonymity.macspoof.plist"
+    local daemon_root="/Library/Application Support/BetterAnonymity"
     
     info "Removing MAC Spoofing LaunchDaemon..."
     
@@ -357,6 +361,10 @@ wifi_uninstall_spoof_daemon() {
         fi
     else
         info "LaunchDaemon is not currently installed."
+    fi
+
+    if [ -d "$daemon_root" ] && [ ! -L "$daemon_root" ]; then
+        execute_sudo "Removing daemon support directory..." rm -rf "$daemon_root"
     fi
 }
 

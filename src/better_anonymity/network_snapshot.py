@@ -7,10 +7,12 @@ active snapshot on repeated `snapshot` calls unless `--force` is passed.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -18,16 +20,35 @@ from typing import Any
 DEFAULT_STATE_PATH = Path.home() / ".better-anonymity" / "network_snapshot.json"
 
 
-def _run_networksetup(*args: str) -> str:
+def _run_networksetup(*args: str) -> tuple[int, str, str]:
     proc = subprocess.run(
         ["/usr/sbin/networksetup", *args],
         capture_output=True, text=True, check=False,
     )
-    return proc.stdout
+    return proc.returncode, proc.stdout, proc.stderr
+
+
+def _atomic_write_json(state_path: Path, payload: dict[str, Any]) -> None:
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(state_path.parent),
+        prefix=f".{state_path.name}.",
+        suffix=".tmp",
+    )
+    try:
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh, indent=2)
+            fh.write("\n")
+        os.replace(tmp_name, state_path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def list_network_services() -> list[str]:
-    out = _run_networksetup("-listallnetworkservices")
+    _rc, out, _err = _run_networksetup("-listallnetworkservices")
     services: list[str] = []
     for line in out.splitlines()[1:]:
         s = line.strip()
@@ -54,15 +75,19 @@ def capture_services(services: list[str] | None = None) -> dict[str, dict[str, A
     names = services if services is not None else list_network_services()
     snap: dict[str, dict[str, Any]] = {}
     for svc in names:
-        dns_out = _run_networksetup("-getdnsservers", svc).strip()
+        _rc, dns_raw, _err = _run_networksetup("-getdnsservers", svc)
+        dns_out = dns_raw.strip()
         dns = [] if "aren't any DNS" in dns_out or not dns_out else [
             ln.strip() for ln in dns_out.splitlines() if ln.strip()
         ]
+        _, socks_out, _ = _run_networksetup("-getsocksfirewallproxy", svc)
+        _, http_out, _ = _run_networksetup("-getwebproxy", svc)
+        _, https_out, _ = _run_networksetup("-getsecurewebproxy", svc)
         snap[svc] = {
             "dns": dns,
-            "socks": _parse_proxy(_run_networksetup("-getsocksfirewallproxy", svc)),
-            "http": _parse_proxy(_run_networksetup("-getwebproxy", svc)),
-            "https": _parse_proxy(_run_networksetup("-getsecurewebproxy", svc)),
+            "socks": _parse_proxy(socks_out),
+            "http": _parse_proxy(http_out),
+            "https": _parse_proxy(https_out),
         }
     return snap
 
@@ -83,26 +108,32 @@ def save_snapshot(
         "captured_at": datetime.now(timezone.utc).isoformat(),
         "services": services if services is not None else capture_services(),
     }
-    state_path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = state_path.with_suffix(".tmp")
-    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2)
-        fh.write("\n")
-    os.replace(tmp, state_path)
+    _atomic_write_json(state_path, payload)
     return {"status": "saved", "active": True, "path": str(state_path), "services": payload["services"]}
 
 
 def restore_snapshot(state_path: Path = DEFAULT_STATE_PATH, *, dry_run: bool = False) -> dict[str, Any]:
     if not state_path.exists():
-        return {"status": "missing", "restored": 0}
+        return {"status": "missing", "restored": 0, "errors": []}
     doc = json.loads(state_path.read_text(encoding="utf-8"))
     services: dict[str, dict[str, Any]] = doc.get("services", {})
     restored = 0
+    errors: list[str] = []
+
+    def _apply(*ns_args: str) -> bool:
+        rc, out, err = _run_networksetup(*ns_args)
+        if rc != 0:
+            detail = (err or out or f"exit {rc}").strip()
+            errors.append(f"networksetup {' '.join(ns_args)}: {detail}")
+            return False
+        return True
+
     for svc, cfg in services.items():
         if not dry_run:
+            svc_ok = True
             dns = cfg.get("dns") or ["Empty"]
-            _run_networksetup("-setdnsservers", svc, *dns)
+            if not _apply("-setdnsservers", svc, *dns):
+                svc_ok = False
             for key, set_flag, state_flag in (
                 ("socks", "-setsocksfirewallproxy", "-setsocksfirewallproxystate"),
                 ("http", "-setwebproxy", "-setwebproxystate"),
@@ -110,16 +141,28 @@ def restore_snapshot(state_path: Path = DEFAULT_STATE_PATH, *, dry_run: bool = F
             ):
                 p = cfg.get(key) or {}
                 if p.get("enabled") and p.get("server"):
-                    _run_networksetup(set_flag, svc, str(p["server"]), str(p.get("port", "0")))
-                    _run_networksetup(state_flag, svc, "on")
+                    if not _apply(set_flag, svc, str(p["server"]), str(p.get("port", "0"))):
+                        svc_ok = False
+                    if not _apply(state_flag, svc, "on"):
+                        svc_ok = False
                 else:
-                    _run_networksetup(state_flag, svc, "off")
-        restored += 1
+                    if not _apply(state_flag, svc, "off"):
+                        svc_ok = False
+            if svc_ok:
+                restored += 1
+        else:
+            restored += 1
     if not dry_run:
-        doc["active"] = False
-        doc["restored_at"] = datetime.now(timezone.utc).isoformat()
-        state_path.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8")
-    return {"status": "restored" if not dry_run else "dry_run", "restored": restored}
+        if errors:
+            doc["active"] = True
+            doc["last_restore_errors"] = errors
+        else:
+            doc["active"] = False
+            doc["restored_at"] = datetime.now(timezone.utc).isoformat()
+            doc.pop("last_restore_errors", None)
+        _atomic_write_json(state_path, doc)
+    status = "dry_run" if dry_run else ("failed" if errors else "restored")
+    return {"status": status, "restored": restored, "errors": errors}
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -138,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
     else:
         res = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {"active": False}
     print(json.dumps(res, indent=2 if not args.json else None))
+    if args.action == "restore" and res.get("errors"):
+        return 1
     return 0
 
 

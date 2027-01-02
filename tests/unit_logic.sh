@@ -669,9 +669,22 @@ touch /tmp/mock_ff_profile/prefs.js
 
 OUTPUT=$(harden_browser_profiles)
 
-assert_contains "$OUTPUT" "SUDO: Backup user.js cp /tmp/mock_ff_profile/user.js /tmp/mock_ff_profile/user.js.old.20240101120000" "Should backup user.js"
-assert_contains "$OUTPUT" "SUDO: Backup prefs.js cp /tmp/mock_ff_profile/prefs.js /tmp/mock_ff_profile/prefs.js.old.20240101120000" "Should backup prefs.js"
-assert_contains "$OUTPUT" "SUDO: Inject user.js cp $ROOT_DIR/config/browser/user.js /tmp/mock_ff_profile/user.js" "Should copy static user.js"
+if [ -f /tmp/mock_ff_profile/user.js.old.20240101120000 ]; then
+    pass "Should backup user.js without sudo"
+else
+    fail "Should backup user.js without sudo"
+fi
+if [ -f /tmp/mock_ff_profile/prefs.js.old.20240101120000 ]; then
+    pass "Should backup prefs.js without sudo"
+else
+    fail "Should backup prefs.js without sudo"
+fi
+if command cmp -s "$ROOT_DIR/config/browser/user.js" /tmp/mock_ff_profile/user.js; then
+    pass "Should copy static user.js without sudo"
+else
+    fail "Should copy static user.js without sudo"
+fi
+rm -rf /tmp/mock_ff_profile
 
 # Cleanup
 unset -f date header save_state_var

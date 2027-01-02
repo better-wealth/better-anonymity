@@ -544,7 +544,7 @@ start_sudo_keepalive() {
     sudo -v || return 1 # Exit if user cancels or fails
     
     # Loop in background
-    ( while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null & ) &
+    ( while true; do sudo -n true; sleep 60; kill -0 "$$" || exit; done 2>/dev/null ) &
     SUDO_KEEPALIVE_PID=$!
     
     # Trap exit to kill it

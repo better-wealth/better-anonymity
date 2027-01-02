@@ -84,6 +84,9 @@ jobs:
         better-anonymity --version | grep -q "better-anonymity $(cat VERSION)"
         better-anonymity generate-password >/dev/null
         better-anonymity profiles >/dev/null
+        better-anonymity multitor --help >/dev/null
+        better-anonymity transports >/dev/null
+        better-anonymity net-snapshot status >/dev/null
 
     - name: Verify CLI Installation (Pip mode)
       run: |

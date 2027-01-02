@@ -54,6 +54,12 @@ for test_script in tests/unit_*.sh tests/integration_*.sh; do
     run_suite "$test_script"
 done
 
+echo "Executing Python unittest suite..."
+if ! python3 -m unittest discover -s tests -p 'test_*.py'; then
+    FAILED_TESTS=$((FAILED_TESTS + 1))
+fi
+echo ""
+
 if [ $FAILED_TESTS -gt 0 ]; then
     echo "========================================"
     echo "FAILURE: $FAILED_TESTS test suites failed."

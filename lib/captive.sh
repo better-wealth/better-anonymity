@@ -49,6 +49,8 @@ captive_check_state() {
 # NOTE: This must NOT be called directly with sudo auto-escalation inside,
 # as it's meant to be spawned by captive_start
 captive_loop() {
+    # Ensure network helpers (network_enable_anonymity, network_restore_default) are loaded
+    load_module "network"
     # Ensure log directory exists (if using a custom one, but /var/log is standard)
     
     local in_portal_recovery=0
@@ -132,7 +134,7 @@ captive_validated_pid() {
 # Service Management Functions
 
 captive_start() {
-    ensure_root "Captive Service Start"
+    ensure_root captive start
     
     if [ -f "$CAPTIVE_PID_FILE" ]; then
         local pid
@@ -161,7 +163,7 @@ captive_start() {
 }
 
 captive_stop() {
-    ensure_root "Captive Service Stop"
+    ensure_root captive stop
     
     if [ ! -f "$CAPTIVE_PID_FILE" ]; then
         warn "No PID file found. Is the service running?"
@@ -215,7 +217,7 @@ captive_help() {
 
 # Internal wrapper for background process
 captive_run() {
-    ensure_root "Captive Service Run"
+    ensure_root captive run
     
     # Check if run directly from CLI (interactive) or service
     if [ -t 1 ]; then

@@ -106,10 +106,10 @@ hardening_disable_analytics() {
     if [ -d "/Applications/Firefox.app" ]; then
         info "Disabling Firefox Telemetry..."
          if [ "$(defaults read /Library/Preferences/org.mozilla.firefox EnterprisePoliciesEnabled 2>/dev/null)" != "1" ]; then
-            set_default "Enable Firefox Policies" "/Library/Preferences/org.mozilla.firefox" ""EnterprisePoliciesEnabled"" "-bool" "TRUE" sudo
+            set_default "Enable Firefox Policies" "/Library/Preferences/org.mozilla.firefox" "EnterprisePoliciesEnabled" "-bool" "TRUE" sudo
         fi
          if [ "$(defaults read /Library/Preferences/org.mozilla.firefox DisableTelemetry 2>/dev/null)" != "1" ]; then
-            set_default "Disable Firefox Telemetry" "/Library/Preferences/org.mozilla.firefox" ""DisableTelemetry"" "-bool" "TRUE" sudo
+            set_default "Disable Firefox Telemetry" "/Library/Preferences/org.mozilla.firefox" "DisableTelemetry" "-bool" "TRUE" sudo
         fi
     fi
     
@@ -138,7 +138,7 @@ hardening_disable_app_telemetry() {
     
     # Microsoft Office / AutoUpdate
     if [ "$(defaults read com.microsoft.autoupdate2 HowToCheck 2>/dev/null)" != "Manual" ]; then
-        set_default "Set setting HowToCheck" "com.microsoft.autoupdate2" "HowToCheck" "-string" ""Manual""
+        set_default "Set setting HowToCheck" "com.microsoft.autoupdate2" "HowToCheck" "-string" "Manual"
     fi
     if [ "$(defaults read com.microsoft.office.telemetry SendAllTelemetryEnabled 2>/dev/null)" != "0" ]; then
         set_default "Set setting SendAllTelemetryEnabled" "com.microsoft.office.telemetry" "SendAllTelemetryEnabled" "-bool" "false"
@@ -153,7 +153,7 @@ hardening_disable_app_telemetry() {
     fi
     # Privacy.sexy exact key match
     if [ "$(defaults read com.microsoft.office DiagnosticDataTypePreference 2>/dev/null)" != "ZeroDiagnosticData" ]; then
-        set_default "Set setting DiagnosticDataTypePreference" "com.microsoft.office" "DiagnosticDataTypePreference" "-string" ""ZeroDiagnosticData""
+        set_default "Set setting DiagnosticDataTypePreference" "com.microsoft.office" "DiagnosticDataTypePreference" "-string" "ZeroDiagnosticData"
     fi
 
 
@@ -314,8 +314,8 @@ hardening_disable_services() {
     
     # 5. Guest Sharing (SMB/AFP)
     info "Disabling Guest File Sharing..."
-    set_default "Disable SMB Guest" "/Library/Preferences/SystemConfiguration/com.apple.smb.server" ""AllowGuestAccess"" "-bool" "NO" sudo
-    set_default "Disable AFP Guest" "/Library/Preferences/com.apple.AppleFileServer" ""guestAccess"" "-bool" "NO" sudo
+    set_default "Disable SMB Guest" "/Library/Preferences/SystemConfiguration/com.apple.smb.server" "AllowGuestAccess" "-bool" "NO" sudo
+    set_default "Disable AFP Guest" "/Library/Preferences/com.apple.AppleFileServer" "guestAccess" "-bool" "NO" sudo
     
     if command -v sysadminctl >/dev/null; then
          # execute_sudo "Disable SMB Guest (sysadminctl)" sysadminctl -smbGuestAccess off
@@ -325,7 +325,7 @@ hardening_disable_services() {
     
     # 6. AirPlay Receiver
     info "Disabling AirPlay Receiver..."
-    set_default "Disable AirPlay Receiver" "/Library/Preferences/com.apple.controlcenter.plist" ""AirplayRecieverEnabled"" "-bool" "false" sudo
+    set_default "Disable AirPlay Receiver" "/Library/Preferences/com.apple.controlcenter.plist" "AirplayRecieverEnabled" "-bool" "false" sudo
     
     # 7. Internet Sharing & Media Sharing
     info "Disabling Internet and Media Sharing..."
@@ -354,33 +354,33 @@ hardening_manage_updates() {
         
         info "Enabling Secure Updates..."
         # System Updates
-        set_default "Enable Auto Check" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticCheckEnabled"" "-bool" "true" sudo
-        set_default "Enable Auto Download" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticDownload"" "-bool" "true" sudo
-        set_default "Enable Release Install" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticallyInstallMacOSUpdates"" "-bool" "true" sudo
-        set_default "Enable Config Data" "/Library/Preferences/com.apple.SoftwareUpdate" ""ConfigDataInstall"" "-bool" "true" sudo
-        set_default "Enable Critical Update" "/Library/Preferences/com.apple.SoftwareUpdate" ""CriticalUpdateInstall"" "-bool" "true" sudo
+        set_default "Enable Auto Check" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticCheckEnabled" "-bool" "true" sudo
+        set_default "Enable Auto Download" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticDownload" "-bool" "true" sudo
+        set_default "Enable Release Install" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticallyInstallMacOSUpdates" "-bool" "true" sudo
+        set_default "Enable Config Data" "/Library/Preferences/com.apple.SoftwareUpdate" "ConfigDataInstall" "-bool" "true" sudo
+        set_default "Enable Critical Update" "/Library/Preferences/com.apple.SoftwareUpdate" "CriticalUpdateInstall" "-bool" "true" sudo
         
         # App Store
-        set_default "Enable App AutoUpdate" "/Library/Preferences/com.apple.commerce" ""AutoUpdate"" "-bool" "true" sudo
+        set_default "Enable App AutoUpdate" "/Library/Preferences/com.apple.commerce" "AutoUpdate" "-bool" "true" sudo
     else
         if ask_confirmation "ATTENTION: Disable ALL Automatic Updates? (Privacy Over Security)"; then
             info "Disabling Automatic Updates (Aggressive)..."
             # System Updates
-            set_default "Disable Auto Check" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticCheckEnabled"" "-bool" "false" sudo
-            set_default "Disable Auto Download" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticDownload"" "-bool" "false" sudo
-            set_default "Disable Release Install" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticallyInstallMacOSUpdates"" "-bool" "false" sudo
-            set_default "Disable Config Data" "/Library/Preferences/com.apple.SoftwareUpdate" ""ConfigDataInstall"" "-bool" "false" sudo
-            set_default "Disable Critical Update" "/Library/Preferences/com.apple.SoftwareUpdate" ""CriticalUpdateInstall"" "-bool" "false" sudo
+            set_default "Disable Auto Check" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticCheckEnabled" "-bool" "false" sudo
+            set_default "Disable Auto Download" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticDownload" "-bool" "false" sudo
+            set_default "Disable Release Install" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticallyInstallMacOSUpdates" "-bool" "false" sudo
+            set_default "Disable Config Data" "/Library/Preferences/com.apple.SoftwareUpdate" "ConfigDataInstall" "-bool" "false" sudo
+            set_default "Disable Critical Update" "/Library/Preferences/com.apple.SoftwareUpdate" "CriticalUpdateInstall" "-bool" "false" sudo
             
             # App Store
-            set_default "Disable App AutoUpdate" "/Library/Preferences/com.apple.commerce" ""AutoUpdate"" "-bool" "false" sudo
-            set_default "Disable App AutoUpdate (High Sierra)" "/Library/Preferences/com.apple.SoftwareUpdate" ""AutomaticallyInstallAppUpdates"" "-bool" "false" sudo
+            set_default "Disable App AutoUpdate" "/Library/Preferences/com.apple.commerce" "AutoUpdate" "-bool" "false" sudo
+            set_default "Disable App AutoUpdate (High Sierra)" "/Library/Preferences/com.apple.SoftwareUpdate" "AutomaticallyInstallAppUpdates" "-bool" "false" sudo
             
             # Beta Updates
-            set_default "Disable Beta Updates" "/Library/Preferences/com.apple.SoftwareUpdate" ""AllowPreReleaseInstallation"" "-bool" "false" sudo
+            set_default "Disable Beta Updates" "/Library/Preferences/com.apple.SoftwareUpdate" "AllowPreReleaseInstallation" "-bool" "false" sudo
 
             # Gatekeeper Auto-Rearm (Prevent it from re-enabling itself)
-            set_default "Disable Gatekeeper Auto-Rearm" "/Library/Preferences/com.apple.security" ""GKAutoRearm"" "-bool" "true" sudo
+            set_default "Disable Gatekeeper Auto-Rearm" "/Library/Preferences/com.apple.security" "GKAutoRearm" "-bool" "true" sudo
         else
             info "Skipping Update Management."
         fi
@@ -420,7 +420,7 @@ hardening_privacy_tweaks() {
     if ask_confirmation_with_info "Disable Bluetooth (Aggressive Privacy)?" \
         "Disabling Bluetooth removes a significant wireless attack surface and tracking vector." \
         "WARNING: This will disable all wireless keyboards, mice, trackpads, and headphones!"; then
-        set_default "Disable Bluetooth" "/Library/Preferences/com.apple.Bluetooth" ""ControllerPowerState"" "-int" "0" sudo
+        set_default "Disable Bluetooth" "/Library/Preferences/com.apple.Bluetooth" "ControllerPowerState" "-int" "0" sudo
         execute_sudo "Kill BluetoothDaemon" killall -HUP bluetoothd
     fi
     
@@ -437,7 +437,7 @@ hardening_enable_library_validation() {
         "Enabling (Recommended) prevents unsigned code injection (Better Security)." \
         "Disabling (Privacy Over Security) allows any library to load (Reduced Security, Privacy.sexy default)."; then
          # User chose YES -> Enable/Enforce Security
-         set_default "Enable Library Validation" "/Library/Preferences/com.apple.security.libraryvalidation.plist" ""DisableLibraryValidation"" "-bool" "false" sudo
+         set_default "Enable Library Validation" "/Library/Preferences/com.apple.security.libraryvalidation.plist" "DisableLibraryValidation" "-bool" "false" sudo
    else
          # User chose NO -> They want to "disable" it? Or just do nothing?
          # The prompt wording "Enable ... or Disable?" makes "Yes" = Enable.
@@ -445,7 +445,7 @@ hardening_enable_library_validation() {
          
          if ask_confirmation "ATTENTION: Disable Library Validation (Unsafe)? (Privacy Over Security)"; then
               warn "Disabling Library Validation..."
-              set_default "Disable Library Validation" "/Library/Preferences/com.apple.security.libraryvalidation.plist" ""DisableLibraryValidation"" "-bool" "true" sudo
+              set_default "Disable Library Validation" "/Library/Preferences/com.apple.security.libraryvalidation.plist" "DisableLibraryValidation" "-bool" "true" sudo
          else
               info "Keeping Library Validation enabled (Safe)."
          fi
@@ -461,13 +461,13 @@ hardening_enable_quarantine() {
        "Disabling (Privacy Over Security) allows any app to run (Reduced Security, Privacy.sexy default)."; then
        # YES = Enforce
        execute_sudo "Enable Gatekeeper" spctl --master-enable
-       set_default "Enable Gatekeeper (Policy)" "/var/db/SystemPolicy-prefs" ""enabled"" "-string" "yes" sudo
+       set_default "Enable Gatekeeper (Policy)" "/var/db/SystemPolicy-prefs" "enabled" "-string" "yes" sudo
     else
         # NO -> Check for disable
         if ask_confirmation "ATTENTION: Disable Gatekeeper (Unsafe)? (Privacy Over Security)"; then
             warn "Disabling Gatekeeper..."
             execute_sudo "Disable Gatekeeper" spctl --master-disable
-            set_default "Disable Gatekeeper (Policy)" "/var/db/SystemPolicy-prefs" ""enabled"" "-string" "no" sudo
+            set_default "Disable Gatekeeper (Policy)" "/var/db/SystemPolicy-prefs" "enabled" "-string" "no" sudo
         fi
     fi
 
@@ -502,13 +502,13 @@ hardening_secure_screen() {
     execute_sudo "Lock SysPrefs" security authorizationdb write system.preferences authenticate-admin
     
     info "Enforcing 0 retries until password hint (disabling hints)..."
-    set_default "Disable Password Hints" "/Library/Preferences/com.apple.loginwindow" ""RetriesUntilHint"" "-int" "0" sudo
+    set_default "Disable Password Hints" "/Library/Preferences/com.apple.loginwindow" "RetriesUntilHint" "-int" "0" sudo
 }
 
 hardening_secure_terminals() {
     info "Securing Terminal Applications (Secure Keyboard Entry)..."
     set_default "Set setting SecureKeyboardEntry" "com.apple.Terminal" "SecureKeyboardEntry" "-bool" "true"
-    set_default "Set setting '"Secure Input"'" "com.googlecode.iterm2" '"Secure Input"' "-bool" "true"
+    set_default "Set setting 'Secure Input'" "com.googlecode.iterm2" "Secure Input" "-bool" "true"
 }
 
 hardening_harden_finder() {
@@ -558,7 +558,7 @@ hardening_ensure_filevault() {
 hardening_remove_guest() {
     info "Removing Guest User..."
     if ask_confirmation "Permanently remove Guest User accounts?"; then
-         set_default "Disable Guest Login" "/Library/Preferences/com.apple.loginwindow" ""GuestEnabled"" "-bool" "false" sudo
+         set_default "Disable Guest Login" "/Library/Preferences/com.apple.loginwindow" "GuestEnabled" "-bool" "false" sudo
          
          # Aggressive removal
          if id "guest" &>/dev/null; then
@@ -757,7 +757,7 @@ hardening_disable_bonjour() {
     
     # Write preference unconditionally (creates file if missing)
     # defaults write expects a domain or path without extension
-    set_default "Disable Multicast" ""${plist%.plist}"" "NoMulticastAdvertisements" "-bool" "YES" sudo
+    set_default "Disable Multicast" "${plist%.plist}" "NoMulticastAdvertisements" "-bool" "YES" sudo
     
     # Reload mDNSResponder to apply changes
     execute_sudo "Reload mDNSResponder" killall -HUP mDNSResponder
@@ -844,7 +844,7 @@ hardening_disable_captive_portal() {
     if ask_confirmation_with_info "Disable Captive Portal detection?" \
         "Disabling Captive Portal detection may prevent captive Wi-Fi login pages from appearing automatically." \
         "Only do this if you understand the trade-offs for public Wi-Fi usage."; then
-        set_default "Disable Captive Portal" "/Library/Preferences/SystemConfiguration/com.apple.captive.control.plist" ""Active"" "-bool" "false" sudo
+        set_default "Disable Captive Portal" "/Library/Preferences/SystemConfiguration/com.apple.captive.control.plist" "Active" "-bool" "false" sudo
     fi
 }
 

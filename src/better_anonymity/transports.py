@@ -109,3 +109,15 @@ def discover_transport_binaries(
         }
 
     return discovery
+
+
+def inspect_transports(
+    *,
+    configured_paths: dict[str, str] | None = None,
+    extra_search_dirs: list[str] | None = None,
+) -> dict[str, dict[str, Any]]:
+    """Return a JSON-serializable summary of available pluggable transport binaries."""
+    return discover_transport_binaries(
+        configured_paths=configured_paths,
+        extra_search_dirs=extra_search_dirs,
+    )

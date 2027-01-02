@@ -31,21 +31,21 @@ harden_browser_profiles() {
     
     info "Target Firefox Profile: $(basename "$profile_path")"
     
-    # Backup existing
+    # Backup existing (user-owned Firefox profile in $HOME; no sudo needed)
     if [ -f "$profile_path/user.js" ]; then
         info "Creating backup of existing user.js..."
-        execute_sudo "Backup user.js" cp "$profile_path/user.js" "$profile_path/user.js.old.$backup_ts"
+        cp "$profile_path/user.js" "$profile_path/user.js.old.$backup_ts"
     fi
     
     if [ -f "$profile_path/prefs.js" ]; then
         info "Creating backup of existing prefs.js..."
-        execute_sudo "Backup prefs.js" cp "$profile_path/prefs.js" "$profile_path/prefs.js.old.$backup_ts"
+        cp "$profile_path/prefs.js" "$profile_path/prefs.js.old.$backup_ts"
     fi
     
     info "Injecting better-anonymity static user.js..."
     
     # Copy new user.js into profile
-    execute_sudo "Inject user.js" cp "$legacy_js" "$profile_path/user.js"
+    cp "$legacy_js" "$profile_path/user.js"
     
     info "Flushing cached preferences..."
     # If prefs.js is not deleted, Firefox might not pick up user.js correctly or might clash

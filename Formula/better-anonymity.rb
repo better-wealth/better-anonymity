@@ -23,6 +23,7 @@ class BetterAnonymity < Formula
     
     # Install configuration and assets
     prefix.install "config" if buildpath.join("config").exist?
+    prefix.install "src" if buildpath.join("src").exist?
     prefix.install "tests" if buildpath.join("tests").exist?
     prefix.install "VERSION" if buildpath.join("VERSION").exist?
     zsh_completion.install "completions/_better-anonymity" if buildpath.join("completions/_better-anonymity").exist?
@@ -49,5 +50,6 @@ class BetterAnonymity < Formula
     assert_match "better-anonymity #{version}", shell_output("#{bin}/better-anonymity --version")
     system "#{bin}/better-anonymity", "generate-password"
     system "#{bin}/better-anonymity", "profiles"
+    system "#{bin}/better-anonymity", "transports"
   end
 end

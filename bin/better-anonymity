@@ -141,6 +141,9 @@ usage() {
     echo "Tools & Services:"
     echo "  install [tool]    Install tools (tor, i2p, privoxy, gpg, signal, linkliar, etc.)"
     echo "  tor [cmd]         Manage Tor service (start, stop, restart, new-id, proxy-on/off, status)"
+    echo "  multitor [cmd]    Manage multiple isolated Tor/Privoxy instances (init, status, kill, policy-*)"
+    echo "  transports        Inspect installed pluggable transport binaries (obfs4, snowflake, meek)"
+    echo "  net-snapshot [c]  Save/restore/status macOS network proxy & DNS snapshots"
     echo "  captive [cmd]     Manage captive portal monitor (monitor, run, status)"
     echo "  i2p [cmd]         Manage I2P service (start, stop, console)"
     echo "  vault [cmd]       Manage password vault (read, write)"
@@ -317,6 +320,18 @@ show_explanation() {
             echo "Tor Service Management."
             echo "Subcommands: start, stop, restart, new-id, status, install."
             ;;
+        multitor)
+            echo "Multi-Tor Instance & Policy Manager."
+            echo "Runs isolated Tor/Privoxy instances with per-app/domain routing policies and PAC generation."
+            ;;
+        transports)
+            echo "Pluggable Transport Binary Discovery."
+            echo "Inspects available obfs4, snowflake, and meek_lite transport binaries as JSON."
+            ;;
+        net-snapshot)
+            echo "Pre-takeover Network Proxy & DNS Snapshot/Restore."
+            echo "Subcommands: save, restore [--dry-run], status."
+            ;;
         update)
             echo "Updates the 'better-anonymity' codebase from git."
             ;;
@@ -402,6 +417,7 @@ case "$COMMAND" in
     firewall|vault|backup|wifi|ssh|i2p|misc-harden|update-hosts|\
     network-open|network-anon|test|setup|auto|daily|update|check-update|\
     uninstall|diagnose|captive-monitor|captive|tor|generate-password|\
+    multitor|transports|net-snapshot|\
     help|--help|-h)
         ;;
     *)
@@ -437,6 +453,22 @@ if dryrun_enabled; then
             profiles_print
             exit 0
             ;;
+        transports)
+            PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
+            exit $?
+            ;;
+        net-snapshot)
+            if [[ "$1" == "restore" || "$1" == "status" ]]; then
+                PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.network_snapshot "$@" --dry-run
+                exit $?
+            fi
+            dryrun_plan_for_command "$COMMAND" "$@"
+            plan_status=$?
+            if [ "$plan_status" -eq 0 ]; then
+                exit 0
+            fi
+            exit 1
+            ;;
         help|--help|-h)
             usage
             exit 0
@@ -457,7 +489,7 @@ fi
 # audit/profiles/help paths proceed; everything else keeps the
 # macOS-only gate (check_macos).
 case "$COMMAND" in
-    help|--help|-h|profiles|profile)
+    help|--help|-h|profiles|profile|multitor|transports|net-snapshot)
         ;;
     *)
         if [[ "$(uname)" == "Darwin" ]]; then
@@ -613,7 +645,7 @@ case "$COMMAND" in
         PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.multitor "$@"
         ;;
     transports)
-        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import inspect_transports; print(json.dumps(inspect_transports(), indent=2))'
+        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
         ;;
     net-snapshot)
         PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.network_snapshot "$@"

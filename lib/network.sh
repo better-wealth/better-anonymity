@@ -504,9 +504,21 @@ get_safe_network_service() {
     fi
 
     # Interactive Selection
+    # Populate an array line-by-line to avoid word-splitting service names like "Wi-Fi" or "Thunderbolt Bridge"
+    local -a service_list=()
+    local line
+    while IFS= read -r line; do
+        [ -n "$line" ] && service_list+=("$line")
+    done <<< "$services"
+
+    if [ ${#service_list[@]} -eq 0 ]; then
+        error "No network services found!" >&2
+        return 1
+    fi
+
     # We use select which prints to stderr by default (good for us)
     PS3="Select active service: "
-    select s in $services; do
+    select s in "${service_list[@]}"; do
         if [ -n "$s" ]; then
             echo "$s"
             return 0

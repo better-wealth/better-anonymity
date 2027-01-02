@@ -13,6 +13,9 @@ _better-anonymity() {
         'help:Show usage information'
         'verify-dns:Verify DNS configuration'
         'verify-security:Verify security settings'
+        'multitor:Manage multiple isolated Tor/Privoxy instances'
+        'transports:Inspect installed pluggable transport binaries'
+        'net-snapshot:Save, restore, or inspect network proxy/DNS snapshots'
     )
 
     local -a dns_providers

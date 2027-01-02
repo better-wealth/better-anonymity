@@ -11,6 +11,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.parse
 import urllib.request
@@ -298,9 +299,20 @@ def ensure_dir(path: Path) -> None:
 
 def atomic_write_text(path: Path, content: str) -> None:
     ensure_dir(path.parent)
-    tmp = path.with_suffix(f"{path.suffix}.tmp")
-    tmp.write_text(content)
-    tmp.replace(path)
+    fd, tmp_name = tempfile.mkstemp(
+        dir=str(path.parent),
+        prefix=f".{path.name}.",
+        suffix=".tmp",
+    )
+    try:
+        os.chmod(tmp_name, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(content)
+        os.replace(tmp_name, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
 
 
 def run(
@@ -357,7 +369,17 @@ def read_pid(path: Path) -> int | None:
     except Exception:
         return None
 
-def terminate_pid(pid: int, grace: float = 8.0) -> None:
+def pid_matches_process(pid: int, expected_name: str) -> bool:
+    proc = maybe_run(["ps", "-p", str(pid), "-o", "comm="])
+    if not proc:
+        return False
+    comm = proc.stdout.strip().lower()
+    return expected_name.lower() in Path(comm).name if comm else False
+
+
+def terminate_pid(pid: int, grace: float = 8.0, *, expected_name: str | None = None) -> None:
+    if expected_name and not pid_matches_process(pid, expected_name):
+        return
     try:
         os.kill(pid, signal.SIGTERM)
     except OSError:
@@ -367,6 +389,8 @@ def terminate_pid(pid: int, grace: float = 8.0) -> None:
         if not pid_is_alive(pid):
             return
         time.sleep(0.2)
+    if expected_name and not pid_matches_process(pid, expected_name):
+        return
     with contextlib.suppress(OSError):
         os.kill(pid, signal.SIGKILL)
 
@@ -741,7 +765,7 @@ def build_torrc(cfg: InstanceConfig, runtime: RuntimeOptions, override: Instance
         "CookieAuthentication 1",
         "CookieAuthFileGroupReadable 0",
         "DataDirectoryGroupReadable 0",
-        "ControlPortWriteToFile control_port.txt",
+        f"ControlPortWriteToFile {Path(cfg.tor_dir) / 'control_port.txt'}",
         "ControlPortFileGroupReadable 0",
     ]
 
@@ -816,6 +840,7 @@ def write_instance_files(cfg: InstanceConfig, runtime: RuntimeOptions, override:
 def start_tor(cfg: InstanceConfig, paths: BinaryPaths) -> None:
     subprocess.Popen(
         [paths.tor, "-f", cfg.torrc_path],
+        cwd=cfg.tor_dir,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         start_new_session=True,
@@ -853,9 +878,9 @@ def stop_instance(cfg: InstanceConfig) -> None:
     privoxy_pid = read_pid(Path(cfg.privoxy_pid_path)) if cfg.privoxy_pid_path else None
     tor_pid = read_pid(Path(cfg.tor_pid_path))
     if privoxy_pid:
-        terminate_pid(privoxy_pid)
+        terminate_pid(privoxy_pid, expected_name="privoxy")
     if tor_pid:
-        terminate_pid(tor_pid)
+        terminate_pid(tor_pid, expected_name="tor")
 
 
 def read_cookie_hex(cfg: InstanceConfig) -> str:
@@ -1408,49 +1433,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_init(args: argparse.Namespace) -> int:
-    paths = detect_binaries()
-
-    if args.config:
-        app_config = load_config_file(Path(args.config).expanduser())
-        runtime = app_config.runtime
-        overrides = {item.name: item for item in app_config.instance_overrides}
-        policy = app_config.policy
-    else:
-        runtime = RuntimeOptions(
-            count=args.count,
-            socks_base=args.socks_base,
-            control_base=args.control_base,
-            privoxy_base=args.privoxy_base,
-            use_privoxy=not args.no_privoxy,
-            bridge_file=str(Path(args.bridge_file).expanduser()) if args.bridge_file else None,
-            pluggable_transport=args.pluggable_transport,
-            anonymity_level=args.anonymity_level,
-            exit_nodes=args.exit_nodes,
-            exclude_nodes=args.exclude_nodes,
-            strict_nodes=args.strict_nodes,
-            dns_port_base=args.dns_port_base,
-            enable_dnsport=args.enable_dnsport,
-            custom_tor_options=parse_tor_overrides(args.tor_opt),
-            transport_plugin_path=args.transport_plugin_path,
-        )
-        overrides = {}
-        policy = PolicyConfig()
-
-    require_clean_port_range(runtime.socks_base, runtime.control_base, runtime.privoxy_base)
-    if runtime.enable_dnsport and runtime.dns_port_base is not None:
-        require_clean_port_range(runtime.dns_port_base)
-
-    configs = [
-        build_instance_config(idx=i, runtime=runtime, override=overrides.get(f"tor{i}"), paths=paths)
-        for i in range(1, runtime.count + 1)
-    ]
-
-    require_privoxy = any(cfg.privoxy_port is not None for cfg in configs)
-    require_obfs4 = any(cfg.transport_plugin_line and "obfs4" in cfg.transport_plugin_line for cfg in configs)
-    if issues := validate_environment(
-        paths, require_privoxy=require_privoxy, require_obfs4=require_obfs4
-    ):
-        raise CLIError("\n".join(issues))
+    runtime, overrides, policy, paths, configs = validate_init_inputs(args)
 
     if args.force:
         state = load_state()
@@ -1459,44 +1442,8 @@ def cmd_init(args: argparse.Namespace) -> int:
                 stop_instance(InstanceConfig(**item))
 
     setup_instances(configs, runtime, overrides)
-
-
     start_instances(configs, paths)
-
-
-    state = {
-        "created_at_epoch": int(time.time()),
-        "runtime_options": asdict(runtime),
-        "instances": [asdict(cfg) for cfg in configs],
-        "policy": {
-            "default_target": asdict(policy.default_target) if policy.default_target else None,
-            "bypass_domains": policy.bypass_domains,
-            "rules": [
-                {
-                    "name": item.name,
-                    "target": asdict(item.target),
-                    "apps": item.apps,
-                    "domains": item.domains,
-                    "urls": item.urls,
-                    "notes": item.notes,
-                }
-                for item in policy.rules
-            ],
-        },
-        "config_path": str(Path(args.config).expanduser()) if args.config else None,
-        "binaries": asdict(paths),
-    }
-    save_state(state)
-
-    print("\nStarted instances:")
-    for cfg in configs:
-        parts = [f"{cfg.name}: socks5://127.0.0.1:{cfg.socks_port}"]
-        if cfg.privoxy_port:
-            parts.append(f"http://127.0.0.1:{cfg.privoxy_port}")
-        if cfg.role:
-            parts.append(f"role={cfg.role}")
-        print("  " + "  ".join(parts))
-
+    finalize_init(configs, runtime, policy, paths, args.config)
     return 0
 
 
@@ -1747,12 +1694,15 @@ def cmd_install_launchd(_: argparse.Namespace) -> int:
     created_all: list[Path] = []
     for cfg in configs:
         created_all.extend(install_launch_agents_for_instance(cfg, paths))
+    failures = 0
     for plist in created_all:
         ok, detail = launchctl_bootstrap(plist)
+        if not ok:
+            failures += 1
         status = "OK" if ok else "FAIL"
         print(f"[{status}] {plist.name}: {detail}")
     print("\nInstalled launchd LaunchAgents in ~/Library/LaunchAgents")
-    return 0
+    return 1 if failures else 0
 
 
 def cmd_uninstall_launchd(_: argparse.Namespace) -> int:
@@ -2031,7 +1981,7 @@ def validate_init_inputs(args: argparse.Namespace) -> tuple[RuntimeOptions, dict
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
-        prog="multitor_macos_plus_v2.py",
+        prog="better-anonymity multitor",
         description="A macOS-native multi-Tor launcher with config files, policies, launchd, verify, obfs4 support, and traffic view.",
         formatter_class=argparse.RawTextHelpFormatter,
     )
