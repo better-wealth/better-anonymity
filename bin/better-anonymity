@@ -436,6 +436,17 @@ if [[ "$COMMAND" != "help" && "$COMMAND" != "--help" && "$COMMAND" != "-h" ]]; t
     profile_materialize_config_dir || exit 1
 fi
 
+ba_python_exec() {
+    local py_bin="${BA_PYTHON_BIN:-python3}"
+    local py_path
+    if [ -d "$ROOT_DIR/src" ]; then
+        py_path="$ROOT_DIR/src"
+    else
+        py_path="$(dirname "$ROOT_DIR")"
+    fi
+    PYTHONPATH="${py_path}${PYTHONPATH:+:$PYTHONPATH}" "$py_bin" "$@"
+}
+
 # Dry-run: never dispatch mutating/interactive commands to lib code
 # (existing lib code also mutates directly, bypassing core wrappers, so
 # hooks alone cannot guarantee "applies nothing"). Print the plan and
@@ -454,12 +465,12 @@ if dryrun_enabled; then
             exit 0
             ;;
         transports)
-            PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
+            ba_python_exec -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
             exit $?
             ;;
         net-snapshot)
             if [[ "$1" == "restore" || "$1" == "status" ]]; then
-                PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.network_snapshot "$@" --dry-run
+                ba_python_exec -m better_anonymity.network_snapshot "$@" --dry-run
                 exit $?
             fi
             dryrun_plan_for_command "$COMMAND" "$@"
@@ -642,13 +653,13 @@ case "$COMMAND" in
         profiles_print
         ;;
     multitor)
-        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.multitor "$@"
+        ba_python_exec -m better_anonymity.multitor "$@"
         ;;
     transports)
-        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
+        ba_python_exec -c 'import json; from better_anonymity.transports import discover_transport_binaries; print(json.dumps(discover_transport_binaries(), indent=2))'
         ;;
     net-snapshot)
-        PYTHONPATH="$ROOT_DIR/src${PYTHONPATH:+:$PYTHONPATH}" python3 -m better_anonymity.network_snapshot "$@"
+        ba_python_exec -m better_anonymity.network_snapshot "$@"
         ;;
 
     harden-firefox)

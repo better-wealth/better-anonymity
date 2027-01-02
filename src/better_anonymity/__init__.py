@@ -12,9 +12,18 @@ def main():
     if not entry.is_file():
         repo_root = Path(__file__).resolve().parents[2]
         entry = repo_root / "bin" / "better-anonymity"
-    sys.exit(subprocess.call([str(entry)] + sys.argv[1:]))
+    env = os.environ.copy()
+    env["BA_PYTHON_BIN"] = sys.executable
+    pkg_parent = str(Path(__file__).resolve().parents[1])
+    existing_pythonpath = env.get("PYTHONPATH", "")
+    env["PYTHONPATH"] = (
+        f"{pkg_parent}{os.pathsep}{existing_pythonpath}"
+        if existing_pythonpath
+        else pkg_parent
+    )
+    sys.exit(subprocess.call([str(entry)] + sys.argv[1:], env=env))
 
 
 if __name__ == "__main__":
     main()
-__version__ = "1.1.1"
+__version__ = "1.1.2"
